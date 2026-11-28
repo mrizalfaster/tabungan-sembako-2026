@@ -234,7 +234,25 @@ export default function App() {
     const buf = await file.arrayBuffer();
     const parsed = parseWorkbook(buf);
     saveLocal(parsed);
-    alert(`Berhasil memuat ${parsed.pesertaList.length} peserta dari ${file.name}`);
+
+    const logs = [];
+    Object.entries(parsed.transaksi).forEach(([bulanKode, pesertaMap]) => {
+      Object.entries(pesertaMap).forEach(([pesertaId, tglMap]) => {
+        Object.entries(tglMap).forEach(([tanggal, nilai]) => {
+          logs.push({ bulanKode, pesertaId, tanggal: Number(tanggal), nilai });
+        });
+      });
+    });
+
+    await kirimDenganStatus({
+      action: "MIGRASI_EXCEL",
+      daftarBulan: parsed.daftarBulan,
+      pesertaList: parsed.pesertaList,
+      kasAlokasi: parsed.kasAlokasi,
+      logs,
+    });
+
+    alert(`Berhasil mengunggah ${parsed.pesertaList.length} peserta & ${logs.length} transaksi ke Supabase!`);
   };
 
   const handleReset = () => {
