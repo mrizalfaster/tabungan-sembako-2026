@@ -11,12 +11,12 @@ export default function SyncBadge({ status, lastSynced, errorMsg, onRefresh }) {
     syncing: {
       bg: "bg-amber-50 border-amber-200 text-amber-800",
       dot: "bg-amber-500 animate-ping",
-      text: "Menyinkronkan ke Google Sheets...",
+      text: "Menyinkronkan ke Database mohon tunggu yaa...",
     },
     synced: {
       bg: "bg-emerald-50 border-emerald-200 text-emerald-800",
       dot: "bg-emerald-500",
-      text: `Tersinkron Google Sheets${jam ? ` • ${jam}` : ""}`,
+      text: `Amann Sudah Tersinkron ke Database${jam ? ` • ${jam}` : ""}`,
     },
     offline: {
       bg: "bg-slate-100 border-slate-300 text-slate-700",
