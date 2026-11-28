@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import SyncBadge from "./components/SyncBadge";
 import DashboardPage from "./pages/DashboardPage";
@@ -17,10 +17,14 @@ export default function App() {
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
 
-  // State indikator sinkronisasi Google Sheets
+  // State indikator sinkronisasi Supabase
   const [syncStatus, setSyncStatus] = useState("syncing"); // 'syncing' | 'synced' | 'error' | 'offline'
   const [lastSynced, setLastSynced] = useState(null);
   const [syncError, setSyncError] = useState("");
+  const [importProgress, setImportProgress] = useState("");
+
+  // Kunci agar auto-sync (window focus) tidak berjalan saat import/kirim data berlangsung
+  const isBusyRef = useRef(false);
 
   const saveLocal = (newData) => {
     const updated = { ...newData, lastUpdated: new Date().toISOString() };
@@ -38,14 +42,16 @@ export default function App() {
     return parsed;
   };
 
-  const syncFromSheets = async () => {
+  const syncFromSheets = async (paksa = false) => {
+    if (isBusyRef.current && !paksa) return;
+
     if (!navigator.onLine) {
       setSyncStatus("offline");
       return;
     }
     if (!isSheetsConfigured()) {
       setSyncStatus("error");
-      setSyncError("URL/API Key Sheets belum diatur di .env / Vercel");
+      setSyncError("URL/API Key Supabase belum diatur di .env / Vercel");
       return;
     }
 
@@ -61,7 +67,6 @@ export default function App() {
           pesertaList: remoteData.pesertaList.length > 0 ? remoteData.pesertaList : prev.pesertaList,
           daftarBulan: remoteData.daftarBulan.length > 0 ? remoteData.daftarBulan : prev.daftarBulan,
           kasAlokasi: remoteData.kasAlokasi.length > 0 ? remoteData.kasAlokasi : prev.kasAlokasi,
-          // Hanya timpa transaksi jika LOG_SETORAN di Google Sheets sudah ada isinya
           transaksi: remoteData.hasLogs ? remoteData.transaksi : prev.transaksi,
           lastUpdated: new Date().toISOString(),
         };
@@ -81,7 +86,6 @@ export default function App() {
   useEffect(() => {
     const init = async () => {
       try {
-        // 1. Tampilkan cache lokal dulu agar layar tidak blank saat loading
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
           setData(JSON.parse(saved));
@@ -90,7 +94,6 @@ export default function App() {
           await loadDefaultExcel();
           setLoading(false);
         }
-        // 2. Tarik data terbaru dari Google Sheets
         await syncFromSheets();
       } catch (err) {
         setError(err.message);
@@ -100,8 +103,9 @@ export default function App() {
 
     init();
 
-    // Auto-refresh saat tab browser/HP dibuka kembali
-    const onFocus = () => syncFromSheets();
+    const onFocus = () => {
+      if (!isBusyRef.current) syncFromSheets();
+    };
     const onOffline = () => setSyncStatus("offline");
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onFocus);
@@ -120,6 +124,7 @@ export default function App() {
       setSyncStatus("offline");
       return;
     }
+    isBusyRef.current = true;
     setSyncStatus("syncing");
     try {
       await postKeSheets(payload);
@@ -129,11 +134,12 @@ export default function App() {
     } catch (err) {
       setSyncStatus("error");
       setSyncError(err.message);
+    } finally {
+      isBusyRef.current = false;
     }
   };
 
   const handleUpdateSetoran = async (kodeBulan, idPeserta, tgl, nilai) => {
-    // 1. Update tampilan & localStorage seketika (Optimistic Update)
     const next = {
       ...data,
       transaksi: {
@@ -153,7 +159,6 @@ export default function App() {
     }
     saveLocal(next);
 
-    // 2. Kirim ke Google Sheets
     await kirimDenganStatus({
       action: "INPUT_SETORAN",
       bulanKode: kodeBulan,
@@ -232,8 +237,11 @@ export default function App() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    isBusyRef.current = true;
+    setSyncStatus("syncing");
+    setImportProgress("Membaca file Excel...");
+
     try {
-      setSyncStatus("syncing");
       const buf = await file.arrayBuffer();
       const parsed = parseWorkbook(buf);
       saveLocal(parsed);
@@ -249,36 +257,44 @@ export default function App() {
         });
       });
 
-      await postKeSheets({
-        action: "MIGRASI_EXCEL",
-        daftarBulan: parsed.daftarBulan,
-        pesertaList: parsed.pesertaList,
-        kasAlokasi: parsed.kasAlokasi,
-        logs,
-      });
+      const hasil = await postKeSheets(
+        {
+          action: "MIGRASI_EXCEL",
+          daftarBulan: parsed.daftarBulan,
+          pesertaList: parsed.pesertaList,
+          kasAlokasi: parsed.kasAlokasi,
+          logs,
+        },
+        (pesan) => setImportProgress(pesan),
+      );
+
+      setImportProgress("Memverifikasi sinkronisasi akhir...");
+      await syncFromSheets(true);
 
       setSyncStatus("synced");
       setLastSynced(new Date());
       setSyncError("");
-      alert(`SUKSES! ${parsed.pesertaList.length} peserta & ${logs.length} transaksi masuk ke Supabase.`);
+      alert(`IMPORT SELESAI 100%!\n` + `• Peserta: ${parsed.pesertaList.length}\n` + `• Transaksi dari Excel: ${hasil.totalTerkirim}\n` + `• Total tersimpan di Supabase: ${hasil.totalDiDatabase}`);
     } catch (err) {
       setSyncStatus("error");
       setSyncError(err.message);
-      alert(`GAGAL IMPORT KE SUPABASE: ${err.message}`);
+      alert(`GAGAL IMPORT: ${err.message}\nKlik Import Excel lagi untuk melanjutkan sisa batch.`);
     } finally {
+      isBusyRef.current = false;
+      setImportProgress("");
       e.target.value = "";
     }
   };
 
   const handleReset = () => {
-    if (confirm("Reset cache lokal dan muat ulang dari Google Sheets / Excel awal?")) {
+    if (confirm("Reset cache lokal dan muat ulang dari Supabase / Excel awal?")) {
       localStorage.removeItem(STORAGE_KEY);
       window.location.reload();
     }
   };
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-slate-600 font-semibold">Memuat 163 data peserta & pembukuan...</div>;
+    return <div className="min-h-screen flex items-center justify-center text-slate-600 font-semibold">Memuat 166 data peserta & pembukuan...</div>;
   }
 
   if (error || !data || !stats) {
@@ -286,7 +302,7 @@ export default function App() {
       <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-3">
         <p className="text-rose-600 font-bold">{error}</p>
         <p className="text-xs text-slate-500">
-          Pastikan file <b>Tabungan_Sembako_2026_Sistem_Baru.xlsx</b> ada di folder <b>public/</b> atau Google Sheets sudah terkonfigurasi.
+          Pastikan file <b>Tabungan_Sembako_2026_Sistem_Baru.xlsx</b> ada di folder <b>public/</b> atau Supabase sudah terkonfigurasi.
         </p>
       </div>
     );
@@ -298,7 +314,9 @@ export default function App() {
 
       <main className="md:pl-64">
         <div className="max-w-7xl mx-auto p-4 md:p-8 space-y-4">
-          <SyncBadge status={syncStatus} lastSynced={lastSynced} errorMsg={syncError} onRefresh={syncFromSheets} />
+          <SyncBadge status={syncStatus} lastSynced={lastSynced} errorMsg={importProgress || syncError} onRefresh={() => syncFromSheets()} />
+
+          {importProgress && <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-sm font-medium animate-pulse">⏳ {importProgress} — Jangan tutup halaman ini sampai muncul notifikasi selesai.</div>}
 
           {activeTab === "dashboard" && <DashboardPage stats={stats} data={data} />}
           {activeTab === "input" && <InputSetoranPage data={data} onUpdateSetoran={handleUpdateSetoran} onTambahBulan={handleTambahBulan} />}

@@ -10,6 +10,17 @@ export function isSheetsConfigured() {
   return Boolean(supabase);
 }
 
+const jeda = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function upsertDenganRetry(tabel, rows, percobaanMaks = 3) {
+  for (let coba = 1; coba <= percobaanMaks; coba++) {
+    const { error } = await supabase.from(tabel).upsert(rows);
+    if (!error) return;
+    if (coba === percobaanMaks) throw error;
+    await jeda(500 * coba);
+  }
+}
+
 // Ambil seluruh baris setoran melewati batas 1000 baris bawaan Supabase
 async function fetchAllSetoran() {
   let allRows = [];
@@ -20,6 +31,9 @@ async function fetchAllSetoran() {
     const { data, error } = await supabase
       .from("setoran_harian")
       .select("*")
+      .order("bulan_kode", { ascending: true })
+      .order("peserta_id", { ascending: true })
+      .order("tanggal", { ascending: true })
       .range(from, from + step - 1);
 
     if (error) throw error;
@@ -106,7 +120,7 @@ export async function fetchDataSembako() {
   };
 }
 
-export async function postKeSheets(payload) {
+export async function postKeSheets(payload, onProgress) {
   if (!supabase) throw new Error("Supabase belum dikonfigurasi");
 
   if (payload.action === "INPUT_SETORAN") {
@@ -121,52 +135,56 @@ export async function postKeSheets(payload) {
         });
       if (error) throw error;
     } else {
-      const { error } = await supabase.from("setoran_harian").upsert({
-        bulan_kode: String(payload.bulanKode),
-        peserta_id: String(payload.pesertaId),
-        tanggal: Number(payload.tanggal),
-        nilai: String(payload.nilai),
-        updated_at: new Date().toISOString(),
-      });
-      if (error) throw error;
+      await upsertDenganRetry("setoran_harian", [
+        {
+          bulan_kode: String(payload.bulanKode),
+          peserta_id: String(payload.pesertaId),
+          tanggal: Number(payload.tanggal),
+          nilai: String(payload.nilai),
+          updated_at: new Date().toISOString(),
+        },
+      ]);
     }
     return { status: "ok" };
   }
 
   if (payload.action === "TAMBAH_BULAN") {
-    const { error } = await supabase.from("config_bulan").upsert({
-      kode: String(payload.kode),
-      label: String(payload.label),
-      short: String(payload.short),
-      hari: Number(payload.hari) || 31,
-      rekap_lama: Number(payload.rekapLama) || 0,
-    });
-    if (error) throw error;
+    await upsertDenganRetry("config_bulan", [
+      {
+        kode: String(payload.kode),
+        label: String(payload.label),
+        short: String(payload.short),
+        hari: Number(payload.hari) || 31,
+        rekap_lama: Number(payload.rekapLama) || 0,
+      },
+    ]);
     return { status: "ok" };
   }
 
   if (payload.action === "TAMBAH_PESERTA") {
-    const { error } = await supabase.from("master_peserta").upsert({
-      id: String(payload.id),
-      no_lama: Number(payload.noLama) || 0,
-      nama: String(payload.nama),
-      kelompok: String(payload.kelompok || "UMUM"),
-      catatan_audit: String(payload.catatanAudit || "-"),
-    });
-    if (error) throw error;
+    await upsertDenganRetry("master_peserta", [
+      {
+        id: String(payload.id),
+        no_lama: Number(payload.noLama) || 0,
+        nama: String(payload.nama),
+        kelompok: String(payload.kelompok || "UMUM"),
+        catatan_audit: String(payload.catatanAudit || "-"),
+      },
+    ]);
     return { status: "ok" };
   }
 
   if (payload.action === "TAMBAH_KAS") {
-    const { error } = await supabase.from("kas_dan_alokasi").upsert({
-      kode: String(payload.kode),
-      kategori: String(payload.kategori),
-      keterangan: String(payload.keterangan),
-      nominal_ribu: Number(payload.nominalRibu) || 0,
-      status: String(payload.status || "Terkonfirmasi"),
-      catatan: String(payload.catatan || ""),
-    });
-    if (error) throw error;
+    await upsertDenganRetry("kas_dan_alokasi", [
+      {
+        kode: String(payload.kode),
+        kategori: String(payload.kategori),
+        keterangan: String(payload.keterangan),
+        nominal_ribu: Number(payload.nominalRibu) || 0,
+        status: String(payload.status || "Terkonfirmasi"),
+        catatan: String(payload.catatan || ""),
+      },
+    ]);
     return { status: "ok" };
   }
 
@@ -180,8 +198,9 @@ export async function postKeSheets(payload) {
   }
 
   if (payload.action === "MIGRASI_EXCEL") {
-    // Deduplikasi key sebelum upsert agar PostgreSQL tidak menolak batch
+    // Tahap 1: Daftar Bulan
     if (payload.daftarBulan?.length) {
+      onProgress?.("Tahap 1/4: Mengunggah daftar bulan...");
       const uniqueBulan = Array.from(
         new Map(
           payload.daftarBulan.map((b) => [
@@ -196,10 +215,10 @@ export async function postKeSheets(payload) {
           ]),
         ).values(),
       );
-      const { error } = await supabase.from("config_bulan").upsert(uniqueBulan);
-      if (error) throw error;
+      await upsertDenganRetry("config_bulan", uniqueBulan);
     }
 
+    // Tahap 2: Master Peserta (per 100 baris)
     if (payload.pesertaList?.length) {
       const uniquePeserta = Array.from(
         new Map(
@@ -215,11 +234,16 @@ export async function postKeSheets(payload) {
           ]),
         ).values(),
       );
-      const { error } = await supabase.from("master_peserta").upsert(uniquePeserta);
-      if (error) throw error;
+      for (let i = 0; i < uniquePeserta.length; i += 100) {
+        onProgress?.(`Tahap 2/4: Mengunggah peserta (${Math.min(i + 100, uniquePeserta.length)}/${uniquePeserta.length})...`);
+        await upsertDenganRetry("master_peserta", uniquePeserta.slice(i, i + 100));
+        await jeda(120);
+      }
     }
 
+    // Tahap 3: Kas & Alokasi
     if (payload.kasAlokasi?.length) {
+      onProgress?.("Tahap 3/4: Mengunggah pos kas & alokasi...");
       const uniqueKas = Array.from(
         new Map(
           payload.kasAlokasi.map((k, idx) => {
@@ -238,15 +262,16 @@ export async function postKeSheets(payload) {
           }),
         ).values(),
       );
-      const { error } = await supabase.from("kas_dan_alokasi").upsert(uniqueKas);
-      if (error) throw error;
+      await upsertDenganRetry("kas_dan_alokasi", uniqueKas);
     }
 
+    // Tahap 4: Transaksi Setoran bertahap per 250 baris
+    let totalTerkirim = 0;
     if (payload.logs?.length) {
       const uniqueLogs = Array.from(
         new Map(
           payload.logs.map((l) => [
-            `${l.bulanKode}_${l.pesertaId}_${l.tanggal}`,
+            `${String(l.bulanKode).trim()}_${String(l.pesertaId).trim()}_${Number(l.tanggal)}`,
             {
               bulan_kode: String(l.bulanKode).trim(),
               peserta_id: String(l.pesertaId).trim(),
@@ -257,13 +282,25 @@ export async function postKeSheets(payload) {
         ).values(),
       );
 
-      for (let i = 0; i < uniqueLogs.length; i += 1000) {
-        const { error } = await supabase.from("setoran_harian").upsert(uniqueLogs.slice(i, i + 1000));
-        if (error) throw error;
+      totalTerkirim = uniqueLogs.length;
+      const ukuranBatch = 250;
+      const totalBatch = Math.ceil(uniqueLogs.length / ukuranBatch);
+
+      for (let i = 0; i < uniqueLogs.length; i += ukuranBatch) {
+        const batchKe = Math.floor(i / ukuranBatch) + 1;
+        onProgress?.(`Tahap 4/4: Mengunggah setoran batch ${batchKe}/${totalBatch} (${Math.min(i + ukuranBatch, totalTerkirim)}/${totalTerkirim} baris)...`);
+        await upsertDenganRetry("setoran_harian", uniqueLogs.slice(i, i + ukuranBatch));
+        await jeda(120);
       }
     }
 
-    return { status: "ok" };
+    const { count } = await supabase.from("setoran_harian").select("*", { count: "exact", head: true });
+
+    return {
+      status: "ok",
+      totalTerkirim,
+      totalDiDatabase: count ?? totalTerkirim,
+    };
   }
 
   return { status: "ignored" };
