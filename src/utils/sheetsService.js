@@ -1,7 +1,7 @@
 import { BULAN_DEFAULT } from "./excelService";
 
-const API_URL = import.meta.env.VITE_SEMBAKO_API_URL;
-const API_KEY = import.meta.env.VITE_SEMBAKO_API_KEY;
+const API_URL = import.meta.env.VITE_SHEETS_API_URL;
+const API_KEY = import.meta.env.VITE_SHEETS_API_KEY;
 
 export function isSheetsConfigured() {
   return Boolean(API_URL && API_KEY);
