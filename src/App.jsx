@@ -45,17 +45,30 @@ export default function App() {
     }
     if (!isSheetsConfigured()) {
       setSyncStatus("error");
-      setSyncError("URL/API Key Sheets belum diatur di .env");
+      setSyncError("URL/API Key Sheets belum diatur di .env / Vercel");
       return;
     }
 
     setSyncStatus("syncing");
     try {
       const remoteData = await fetchDataSembako();
-      // Jika sheet MASTER_PESERTA di Google Sheets sudah terisi, gunakan data dari Sheets
-      if (remoteData.pesertaList.length > 0) {
-        saveLocal(remoteData);
-      }
+
+      setData((prev) => {
+        if (!prev) return remoteData.pesertaList.length > 0 ? remoteData : prev;
+
+        const merged = {
+          ...prev,
+          pesertaList: remoteData.pesertaList.length > 0 ? remoteData.pesertaList : prev.pesertaList,
+          daftarBulan: remoteData.daftarBulan.length > 0 ? remoteData.daftarBulan : prev.daftarBulan,
+          kasAlokasi: remoteData.kasAlokasi.length > 0 ? remoteData.kasAlokasi : prev.kasAlokasi,
+          // Hanya timpa transaksi jika LOG_SETORAN di Google Sheets sudah ada isinya
+          transaksi: remoteData.hasLogs ? remoteData.transaksi : prev.transaksi,
+          lastUpdated: new Date().toISOString(),
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        return merged;
+      });
+
       setSyncStatus("synced");
       setLastSynced(new Date());
       setSyncError("");
