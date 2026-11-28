@@ -1,7 +1,7 @@
 import { BULAN_DEFAULT } from "./excelService";
 
-const API_URL = import.meta.env.VITE_SEMBAKO_API_URL;
-const API_KEY = import.meta.env.VITE_SEMBAKO_API_KEY;
+const API_URL = import.meta.env.VITE_SHEETS_API_URL || import.meta.env.VITE_SEMBAKO_API_URL;
+const API_KEY = import.meta.env.VITE_SHEETS_API_KEY || import.meta.env.VITE_SEMBAKO_API_KEY;
 
 export function isSheetsConfigured() {
   return Boolean(API_URL && API_KEY);
@@ -12,13 +12,13 @@ async function parseJsonSafe(res) {
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error("Respons bukan JSON. Pastikan Deploy Apps Script diset 'Anyone' dan pakai URL /exec");
+    throw new Error("Respons bukan JSON. Pastikan Deploy Apps Script diset 'Anyone'");
   }
 }
 
 export async function fetchDataSembako() {
   if (!isSheetsConfigured()) {
-    throw new Error("VITE_SEMBAKO_API_URL atau VITE_SEMBAKO_API_KEY belum terbaca");
+    throw new Error("VITE_SHEETS_API_URL atau VITE_SHEETS_API_KEY belum terbaca");
   }
 
   const res = await fetch(`${API_URL}?key=${encodeURIComponent(API_KEY)}`);
@@ -38,7 +38,6 @@ export async function fetchDataSembako() {
         }))
       : BULAN_DEFAULT;
 
-  // Normalisasi tipe data peserta agar tidak crash (.toLowerCase / .includes) saat diklik
   const pesertaList = (raw.pesertaList || []).map((p, idx) => ({
     id: String(p.id || `P-${String(idx + 1).padStart(3, "0")}`).trim(),
     noLama: Number(p.noLama) || idx + 1,
