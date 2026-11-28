@@ -231,28 +231,43 @@ export default function App() {
   const handleImport = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const buf = await file.arrayBuffer();
-    const parsed = parseWorkbook(buf);
-    saveLocal(parsed);
 
-    const logs = [];
-    Object.entries(parsed.transaksi).forEach(([bulanKode, pesertaMap]) => {
-      Object.entries(pesertaMap).forEach(([pesertaId, tglMap]) => {
-        Object.entries(tglMap).forEach(([tanggal, nilai]) => {
-          logs.push({ bulanKode, pesertaId, tanggal: Number(tanggal), nilai });
+    try {
+      setSyncStatus("syncing");
+      const buf = await file.arrayBuffer();
+      const parsed = parseWorkbook(buf);
+      saveLocal(parsed);
+
+      const logs = [];
+      Object.entries(parsed.transaksi || {}).forEach(([bulanKode, pesertaMap]) => {
+        Object.entries(pesertaMap || {}).forEach(([pesertaId, tglMap]) => {
+          Object.entries(tglMap || {}).forEach(([tanggal, nilai]) => {
+            if (nilai !== "" && nilai !== null && nilai !== undefined) {
+              logs.push({ bulanKode, pesertaId, tanggal: Number(tanggal), nilai });
+            }
+          });
         });
       });
-    });
 
-    await kirimDenganStatus({
-      action: "MIGRASI_EXCEL",
-      daftarBulan: parsed.daftarBulan,
-      pesertaList: parsed.pesertaList,
-      kasAlokasi: parsed.kasAlokasi,
-      logs,
-    });
+      await postKeSheets({
+        action: "MIGRASI_EXCEL",
+        daftarBulan: parsed.daftarBulan,
+        pesertaList: parsed.pesertaList,
+        kasAlokasi: parsed.kasAlokasi,
+        logs,
+      });
 
-    alert(`Berhasil mengunggah ${parsed.pesertaList.length} peserta & ${logs.length} transaksi ke Supabase!`);
+      setSyncStatus("synced");
+      setLastSynced(new Date());
+      setSyncError("");
+      alert(`SUKSES! ${parsed.pesertaList.length} peserta & ${logs.length} transaksi masuk ke Supabase.`);
+    } catch (err) {
+      setSyncStatus("error");
+      setSyncError(err.message);
+      alert(`GAGAL IMPORT KE SUPABASE: ${err.message}`);
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const handleReset = () => {

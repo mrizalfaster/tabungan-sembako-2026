@@ -10,23 +10,43 @@ export function isSheetsConfigured() {
   return Boolean(supabase);
 }
 
+// Ambil seluruh baris setoran melewati batas 1000 baris bawaan Supabase
+async function fetchAllSetoran() {
+  let allRows = [];
+  let from = 0;
+  const step = 1000;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("setoran_harian")
+      .select("*")
+      .range(from, from + step - 1);
+
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+
+    allRows = allRows.concat(data);
+    if (data.length < step) break;
+    from += step;
+  }
+  return allRows;
+}
+
 export async function fetchDataSembako() {
   if (!supabase) {
     throw new Error("VITE_SUPABASE_URL atau VITE_SUPABASE_PUBLISHABLE_KEY belum diatur");
   }
 
-  // Ambil 4 tabel secara paralel
-  const [resBulan, resPeserta, resKas, resSetoran] = await Promise.all([
+  const [resBulan, resPeserta, resKas, allSetoran] = await Promise.all([
     supabase.from("config_bulan").select("*"),
     supabase.from("master_peserta").select("*").order("no_lama", { ascending: true }),
     supabase.from("kas_dan_alokasi").select("*").order("kode", { ascending: true }),
-    supabase.from("setoran_harian").select("*").limit(50000),
+    fetchAllSetoran(),
   ]);
 
   if (resBulan.error) throw resBulan.error;
   if (resPeserta.error) throw resPeserta.error;
   if (resKas.error) throw resKas.error;
-  if (resSetoran.error) throw resSetoran.error;
 
   const daftarBulan =
     resBulan.data.length > 0
@@ -52,7 +72,7 @@ export async function fetchDataSembako() {
     if (b.kode) transaksi[b.kode] = {};
   });
 
-  resSetoran.data.forEach((row) => {
+  allSetoran.forEach((row) => {
     const bulanKode = String(row.bulan_kode || "").trim();
     const pesertaId = String(row.peserta_id || "").trim();
     const tanggal = Number(row.tanggal);
@@ -81,7 +101,7 @@ export async function fetchDataSembako() {
     daftarBulan,
     transaksi,
     kasAlokasi,
-    hasLogs: resSetoran.data.length > 0,
+    hasLogs: allSetoran.length > 0,
     lastUpdated: new Date().toISOString(),
   };
 }
@@ -89,7 +109,6 @@ export async function fetchDataSembako() {
 export async function postKeSheets(payload) {
   if (!supabase) throw new Error("Supabase belum dikonfigurasi");
 
-  // 1. Input / Edit / Hapus Setoran Harian
   if (payload.action === "INPUT_SETORAN") {
     if (payload.nilai === "" || payload.nilai === null || payload.nilai === undefined) {
       const { error } = await supabase
@@ -114,7 +133,6 @@ export async function postKeSheets(payload) {
     return { status: "ok" };
   }
 
-  // 2. Tambah Bulan Baru
   if (payload.action === "TAMBAH_BULAN") {
     const { error } = await supabase.from("config_bulan").upsert({
       kode: String(payload.kode),
@@ -127,7 +145,6 @@ export async function postKeSheets(payload) {
     return { status: "ok" };
   }
 
-  // 3. Tambah Peserta Baru
   if (payload.action === "TAMBAH_PESERTA") {
     const { error } = await supabase.from("master_peserta").upsert({
       id: String(payload.id),
@@ -140,7 +157,6 @@ export async function postKeSheets(payload) {
     return { status: "ok" };
   }
 
-  // 4. Tambah Pos Kas
   if (payload.action === "TAMBAH_KAS") {
     const { error } = await supabase.from("kas_dan_alokasi").upsert({
       kode: String(payload.kode),
@@ -154,7 +170,6 @@ export async function postKeSheets(payload) {
     return { status: "ok" };
   }
 
-  // 5. Toggle Status Verifikasi Kas
   if (payload.action === "TOGGLE_KAS") {
     const { error } = await supabase
       .from("kas_dan_alokasi")
@@ -164,57 +179,86 @@ export async function postKeSheets(payload) {
     return { status: "ok" };
   }
 
-  // 6. Migrasi Massal dari File Excel ke Supabase
   if (payload.action === "MIGRASI_EXCEL") {
+    // Deduplikasi key sebelum upsert agar PostgreSQL tidak menolak batch
     if (payload.daftarBulan?.length) {
-      const { error } = await supabase.from("config_bulan").upsert(
-        payload.daftarBulan.map((b) => ({
-          kode: String(b.kode),
-          label: String(b.label),
-          short: String(b.short),
-          hari: Number(b.hari) || 31,
-          rekap_lama: Number(b.rekapLama) || 0,
-        })),
+      const uniqueBulan = Array.from(
+        new Map(
+          payload.daftarBulan.map((b) => [
+            String(b.kode).trim(),
+            {
+              kode: String(b.kode).trim(),
+              label: String(b.label).trim(),
+              short: String(b.short).trim(),
+              hari: Number(b.hari) || 31,
+              rekap_lama: Number(b.rekapLama) || 0,
+            },
+          ]),
+        ).values(),
       );
+      const { error } = await supabase.from("config_bulan").upsert(uniqueBulan);
       if (error) throw error;
     }
 
     if (payload.pesertaList?.length) {
-      const { error } = await supabase.from("master_peserta").upsert(
-        payload.pesertaList.map((p) => ({
-          id: String(p.id),
-          no_lama: Number(p.noLama) || 0,
-          nama: String(p.nama),
-          kelompok: String(p.kelompok || "UMUM"),
-          catatan_audit: String(p.catatanAudit || "-"),
-        })),
+      const uniquePeserta = Array.from(
+        new Map(
+          payload.pesertaList.map((p, idx) => [
+            String(p.id || `P-${idx + 1}`).trim(),
+            {
+              id: String(p.id || `P-${idx + 1}`).trim(),
+              no_lama: Number(p.noLama) || idx + 1,
+              nama: String(p.nama).trim(),
+              kelompok: String(p.kelompok || "UMUM").trim(),
+              catatan_audit: String(p.catatanAudit || "-").trim(),
+            },
+          ]),
+        ).values(),
       );
+      const { error } = await supabase.from("master_peserta").upsert(uniquePeserta);
       if (error) throw error;
     }
 
     if (payload.kasAlokasi?.length) {
-      const { error } = await supabase.from("kas_dan_alokasi").upsert(
-        payload.kasAlokasi.map((k) => ({
-          kode: String(k.kode),
-          kategori: String(k.kategori),
-          keterangan: String(k.keterangan),
-          nominal_ribu: Number(k.nominalRibu) || 0,
-          status: String(k.status || "Terkonfirmasi"),
-          catatan: String(k.catatan || ""),
-        })),
+      const uniqueKas = Array.from(
+        new Map(
+          payload.kasAlokasi.map((k, idx) => {
+            const kodeUnik = String(k.kode || `POS-${String(idx + 1).padStart(2, "0")}`).trim();
+            return [
+              kodeUnik,
+              {
+                kode: kodeUnik,
+                kategori: String(k.kategori || "").trim(),
+                keterangan: String(k.keterangan || "").trim(),
+                nominal_ribu: Number(k.nominalRibu) || 0,
+                status: String(k.status || "Terkonfirmasi").trim(),
+                catatan: String(k.catatan || "").trim(),
+              },
+            ];
+          }),
+        ).values(),
       );
+      const { error } = await supabase.from("kas_dan_alokasi").upsert(uniqueKas);
       if (error) throw error;
     }
 
     if (payload.logs?.length) {
-      const rows = payload.logs.map((l) => ({
-        bulan_kode: String(l.bulanKode),
-        peserta_id: String(l.pesertaId),
-        tanggal: Number(l.tanggal),
-        nilai: String(l.nilai),
-      }));
-      for (let i = 0; i < rows.length; i += 1000) {
-        const { error } = await supabase.from("setoran_harian").upsert(rows.slice(i, i + 1000));
+      const uniqueLogs = Array.from(
+        new Map(
+          payload.logs.map((l) => [
+            `${l.bulanKode}_${l.pesertaId}_${l.tanggal}`,
+            {
+              bulan_kode: String(l.bulanKode).trim(),
+              peserta_id: String(l.pesertaId).trim(),
+              tanggal: Number(l.tanggal),
+              nilai: String(l.nilai).trim(),
+            },
+          ]),
+        ).values(),
+      );
+
+      for (let i = 0; i < uniqueLogs.length; i += 1000) {
+        const { error } = await supabase.from("setoran_harian").upsert(uniqueLogs.slice(i, i + 1000));
         if (error) throw error;
       }
     }
