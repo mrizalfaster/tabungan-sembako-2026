@@ -15,7 +15,6 @@ export default function App() {
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
 
-  // Load otomatis dari localStorage atau file Excel bawaan di /public
   const loadDefaultExcel = async () => {
     try {
       setLoading(true);
@@ -55,7 +54,6 @@ export default function App() {
 
   const stats = useMemo(() => (data ? hitungStatistik(data) : null), [data]);
 
-  // Handler update setoran harian
   const handleUpdateSetoran = (kodeBulan, idPeserta, tgl, nilai) => {
     const next = {
       ...data,
@@ -77,7 +75,6 @@ export default function App() {
     saveData(next);
   };
 
-  // Handler buka sheet bulan baru
   const handleTambahBulan = (kodeBaru) => {
     if (data.daftarBulan.some((b) => b.kode === kodeBaru)) {
       alert("Bulan tersebut sudah ada!");
@@ -94,7 +91,6 @@ export default function App() {
     saveData(next);
   };
 
-  // Handler tambah peserta baru
   const handleTambahPeserta = (nama, kelompok) => {
     const nextNum = data.pesertaList.length + 1;
     const newId = `P-${String(nextNum).padStart(3, "0")}`;
@@ -105,7 +101,6 @@ export default function App() {
     saveData(next);
   };
 
-  // Handler tambah pos kas baru
   const handleTambahKas = (posBaru) => {
     const nextNum = data.kasAlokasi.length + 1;
     const newKode = `POS-${String(nextNum).padStart(2, "0")}`;
@@ -116,7 +111,6 @@ export default function App() {
     saveData(next);
   };
 
-  // Handler toggle status verifikasi kas
   const handleToggleStatusKas = (kode) => {
     const next = {
       ...data,
@@ -125,7 +119,6 @@ export default function App() {
     saveData(next);
   };
 
-  // Handler import file Excel baru
   const handleImport = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -135,7 +128,6 @@ export default function App() {
     alert(`Berhasil memuat ${parsed.pesertaList.length} peserta dari ${file.name}`);
   };
 
-  // Handler reset ke Excel bawaan
   const handleReset = () => {
     if (confirm("Reset seluruh perubahan dan muat ulang data awal dari Tabungan_Sembako_2026_Sistem_Baru.xlsx?")) {
       localStorage.removeItem(STORAGE_KEY);
@@ -159,7 +151,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 md:pb-8">
+    <div className="min-h-screen bg-slate-50 pb-24 md:pb-8">
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} onExport={() => exportToExcel(data, stats)} onImport={handleImport} onReset={handleReset} />
 
       <main className="md:pl-64">
