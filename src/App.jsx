@@ -320,7 +320,7 @@ export default function App() {
 
           {activeTab === "dashboard" && <DashboardPage stats={stats} data={data} />}
           {activeTab === "input" && <InputSetoranPage data={data} onUpdateSetoran={handleUpdateSetoran} onTambahBulan={handleTambahBulan} />}
-          {activeTab === "peserta" && <MasterPesertaPage stats={stats} data={data} onTambahPeserta={handleTambahPeserta} />}
+          {activeTab === "peserta" && <MasterPesertaPage stats={stats} data={data} onTambahPeserta={handleTambahPeserta} onUpdateSetoran={handleUpdateSetoran} />}
           {activeTab === "kas" && <KasAlokasiPage data={data} stats={stats} onTambahKas={handleTambahKas} onToggleStatusKas={handleToggleStatusKas} />}
           {activeTab === "portal" && <PortalCekSaldoPage stats={stats} data={data} />}
         </div>
