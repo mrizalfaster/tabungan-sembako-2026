@@ -1,0 +1,25 @@
+{
+  "name": "Tabungan Sembako 2026",
+  "short_name": "Sembako 2026",
+  "description": "Pembukuan setoran harian, kas & alokasi, serta cek saldo Tabungan Sembako 2026",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/logo-sembako.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo-sembako.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
