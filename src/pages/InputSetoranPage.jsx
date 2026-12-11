@@ -1,6 +1,7 @@
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Grid, Maximize2, Minimize2, Search, Smartphone, TrendingUp, UserCheck, UserMinus, UserX, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import CalendarPicker, { getFirstWeekdayOffset } from "../components/CalendarPicker";
+import MinimalDropdown from "../components/MinimalDropdown";
 import { formatRp } from "../utils/excelService";
 
 const NAMA_BULAN_INDO = ["januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"];
@@ -492,13 +493,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
-                <select value={filterKelompok} onChange={(e) => setFilterKelompok(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:border-emerald-500 focus:outline-none">
-                  {kelompokList.map((k) => (
-                    <option key={k} value={k}>
-                      Kelompok: {k}
-                    </option>
-                  ))}
-                </select>
+                <MinimalDropdown value={filterKelompok} onChange={setFilterKelompok} options={kelompokList} prefix="Kelompok: " buttonClassName="py-2 rounded-xl border-slate-300" />
               </div>
             </div>
 

@@ -1,36 +1,22 @@
 import { Calendar, ChevronDown, ChevronUp, Search, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import MinimalDropdown from "../components/MinimalDropdown";
 import { formatRp } from "../utils/excelService";
 
 const MODAL_HISTORY_KEY = "__tabunganSembakoModalPeserta";
 
-const KELOMPOK_COLOR_MAP = {
-  UMUM: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80",
-  MA: "bg-purple-50 text-purple-700 ring-1 ring-purple-200/80",
-  BERAN: "bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200/80",
-  G: "bg-fuchsia-50 text-fuchsia-700 ring-1 ring-fuchsia-200/80",
-  CP: "bg-violet-50 text-violet-700 ring-1 ring-violet-200/80",
-  SP: "bg-teal-50 text-teal-700 ring-1 ring-teal-200/80",
-};
-
-const EXTRA_KELOMPOK_STYLES = [
-  "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80",
-  "bg-pink-50 text-pink-700 ring-1 ring-pink-200/80",
-  "bg-lime-50 text-lime-800 ring-1 ring-lime-200/80",
-  "bg-orange-50 text-orange-700 ring-1 ring-orange-200/80",
+const STATUS_OPTIONS = [
+  { value: "SEMUA", label: "Semua Status", dotClass: "bg-slate-400" },
+  { value: "Aktif Rutin", label: "Aktif Rutin", dotClass: "bg-emerald-500" },
+  { value: "Jeda Bulan Ini", label: "Jeda Bulan Ini", dotClass: "bg-amber-400" },
+  { value: "Berhenti / Tidak Aktif", label: "Berhenti / Tidak Aktif", dotClass: "bg-rose-500" },
+  { value: "Belum Pernah Setor", label: "Belum Pernah Setor", dotClass: "bg-slate-300" },
 ];
 
-function kelompokBadgeStyle(kelompok = "") {
-  const key = String(kelompok || "UMUM")
-    .trim()
-    .toUpperCase();
-  if (KELOMPOK_COLOR_MAP[key]) return KELOMPOK_COLOR_MAP[key];
+const NEUTRAL_KELOMPOK_CLASS = "bg-slate-100 text-slate-600";
 
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
-  }
-  return EXTRA_KELOMPOK_STYLES[hash % EXTRA_KELOMPOK_STYLES.length];
+function kelompokBadgeStyle() {
+  return NEUTRAL_KELOMPOK_CLASS;
 }
 
 function evaluasiBulan(hariSetor, absenX) {
@@ -271,17 +257,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
             )}
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-slate-50/80 border border-slate-200 text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-emerald-500 focus:outline-none"
-          >
-            <option value="SEMUA">Semua Status</option>
-            <option value="Aktif Rutin">Aktif Rutin</option>
-            <option value="Jeda Bulan Ini">Jeda Bulan Ini</option>
-            <option value="Berhenti / Tidak Aktif">Berhenti / Tidak Aktif</option>
-            <option value="Belum Pernah Setor">Belum Pernah Setor</option>
-          </select>
+          <MinimalDropdown value={statusFilter} onChange={setStatusFilter} options={STATUS_OPTIONS} buttonClassName="bg-slate-50/70 focus:bg-white" />
 
           {/* Segmented Sort */}
           <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
@@ -306,9 +282,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                 key={k}
                 type="button"
                 onClick={() => setKelompokFilter(k)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition ${
-                  active ? "bg-slate-900 text-white" : k === "SEMUA" ? "bg-slate-100 text-slate-600 hover:bg-slate-200/70" : `${kelompokBadgeStyle(k)} hover:opacity-90`
-                }`}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition ${active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"}`}
               >
                 {k === "SEMUA" ? "Semua Kelompok" : k}
               </button>
@@ -331,7 +305,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900 truncate">{p.nama}</p>
                   <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
-                    <span className={`px-1.5 py-0.5 rounded-md font-bold ${kelompokBadgeStyle(kelLabel)}`}>{kelLabel}</span>
+                    <span className={`px-1.5 py-0.5 rounded-md font-semibold ${kelompokBadgeStyle(kelLabel)}`}>{kelLabel}</span>
                     <span className={`px-1.5 py-0.5 rounded-md font-semibold ${hariSetor > 0 ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{hariSetor}x setor</span>
                     <span className={`px-1.5 py-0.5 rounded-md font-semibold ${totalAbsen > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-500"}`}>{totalAbsen}x absen</span>
                   </div>
@@ -377,7 +351,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                   </td>
                   <td className="px-4 py-3 font-semibold text-slate-900">{p.nama}</td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${kelompokBadgeStyle(kelLabel)}`}>{kelLabel}</span>
+                    <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${kelompokBadgeStyle(kelLabel)}`}>{kelLabel}</span>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${statusBadgeStyle(p.status)}`}>{p.status}</span>
@@ -405,7 +379,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] font-mono font-bold text-sky-700 bg-sky-50 ring-1 ring-sky-200/80 px-2 py-0.5 rounded">{selectedPeserta.id}</span>
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded ${kelompokBadgeStyle(selectedPeserta.kelompok)}`}>{selectedPeserta.kelompok || "UMUM"}</span>
+                  <span className={`text-[11px] font-semibold px-2 py-0.5 rounded ${kelompokBadgeStyle(selectedPeserta.kelompok)}`}>{selectedPeserta.kelompok || "UMUM"}</span>
                   <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${statusBadgeStyle(selectedPeserta.status)}`}>{statusSingkat(selectedPeserta.status)}</span>
                 </div>
                 <h3 className="text-lg sm:text-xl font-bold text-slate-900 mt-1 truncate">{selectedPeserta.nama}</h3>
