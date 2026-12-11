@@ -11,25 +11,32 @@ import { exportToExcel, hitungStatistik, parseWorkbook } from "./utils/excelServ
 import { fetchDataSembako, isSheetsConfigured, postKeSheets } from "./utils/sheetsService";
 
 const STORAGE_KEY = "tabungan_sembako_2026_v1";
-const CHANGELOG_VERSION = "2026-12-11-r2";
+const CHANGELOG_VERSION = "2026-12-11-r3";
 const CHANGELOG_SEEN_KEY = "tabungan_sembako_seen_changelog_v1";
+
+// Ubah ke `false` di VS Code jika sudah tidak ingin pop-up muncul terus saat web dibuka
+const ALWAYS_SHOW_CHANGELOG = true;
 
 const UPDATE_NOTES = {
   versi: CHANGELOG_VERSION,
   tanggal: "11 Desember 2026",
-  judul: "Pembaruan Input Harian, Navigasi Modal & Kas",
+  judul: "Pembaruan Jam Input, Warna & Scroll Master Peserta, Sinkronisasi Kas & Sidebar",
   items: [
     {
       bagian: "Input Setoran Harian",
-      poin: "Kotak input nominal manual otomatis berwarna hijau jika diisi angka di luar tombol cepat (2, 4, 5, 10), serta membersihkan draft ketikan saat pindah tanggal/bulan atau menekan tombol cepat/hapus.",
+      poin: "Mencatat jam input otomatis saat nominal setoran diisi, menampilkannya di sebelah kanan area nama peserta, serta menyimpannya ke state dan penyimpanan lokal.",
     },
     {
       bagian: "Master Peserta",
-      poin: "Menekan tombol Back di HP atau browser saat modal rincian peserta terbuka kini langsung menutup modal tanpa keluar dari halaman.",
+      poin: "Menambahkan warna pada ID peserta, kelompok, setor, absen, dan status, mengunci scroll latar belakang saat modal rincian terbuka, serta memperhalus scrolling kalender tanggal di HP.",
     },
     {
-      bagian: "Kas, Bank & Stok",
-      poin: "Menambahkan fitur edit/perbarui dan hapus pos kas/bank/stok pada tampilan mobile maupun desktop, lengkap dengan penyimpanan lokal dan sinkronisasi ke Supabase.",
+      bagian: "Kas, Bank & Stok + Sinkronisasi",
+      poin: "Menambahkan aksi EDIT_KAS dan HAPUS_KAS ke Supabase agar pos kas yang dihapus atau diubah tidak kembali lagi saat sinkronisasi, serta mencegah bentrok kode POS baru.",
+    },
+    {
+      bagian: "Sidebar & Catatan Update",
+      poin: "Menambahkan tombol akses cepat Catatan Update di header mobile (di sebelah kiri tombol Excel) dan di sidebar desktop.",
     },
   ],
 };
@@ -51,7 +58,11 @@ export default function App() {
   const isBusyRef = useRef(false);
 
   const saveLocal = (newData) => {
-    const updated = { ...newData, lastUpdated: new Date().toISOString() };
+    const updated = {
+      ...newData,
+      waktuSetoran: newData.waktuSetoran || {},
+      lastUpdated: new Date().toISOString(),
+    };
     setData(updated);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     return updated;
@@ -62,8 +73,7 @@ export default function App() {
     if (!res.ok) throw new Error("File Tabungan_Sembako_2026_Sistem_Baru.xlsx tidak ditemukan di folder public/");
     const buf = await res.arrayBuffer();
     const parsed = parseWorkbook(buf);
-    saveLocal(parsed);
-    return parsed;
+    return saveLocal(parsed);
   };
 
   const syncFromSheets = async (paksa = false) => {
@@ -84,7 +94,15 @@ export default function App() {
       const remoteData = await fetchDataSembako();
 
       setData((prev) => {
-        if (!prev) return remoteData.pesertaList.length > 0 ? remoteData : prev;
+        if (!prev) {
+          if (remoteData.pesertaList.length === 0) return prev;
+          const initialWithTime = {
+            ...remoteData,
+            waktuSetoran: remoteData.waktuSetoran || {},
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initialWithTime));
+          return initialWithTime;
+        }
 
         const merged = {
           ...prev,
@@ -92,6 +110,7 @@ export default function App() {
           daftarBulan: remoteData.daftarBulan.length > 0 ? remoteData.daftarBulan : prev.daftarBulan,
           kasAlokasi: remoteData.kasAlokasi.length > 0 ? remoteData.kasAlokasi : prev.kasAlokasi,
           transaksi: remoteData.hasLogs ? remoteData.transaksi : prev.transaksi,
+          waktuSetoran: remoteData.waktuSetoran || prev.waktuSetoran || {},
           lastUpdated: new Date().toISOString(),
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -112,7 +131,11 @@ export default function App() {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
-          setData(JSON.parse(saved));
+          const parsedSaved = JSON.parse(saved);
+          setData({
+            ...parsedSaved,
+            waktuSetoran: parsedSaved.waktuSetoran || {},
+          });
           setLoading(false);
         } else {
           await loadDefaultExcel();
@@ -120,7 +143,7 @@ export default function App() {
         }
 
         const seenVersion = localStorage.getItem(CHANGELOG_SEEN_KEY);
-        if (seenVersion !== CHANGELOG_VERSION) {
+        if (ALWAYS_SHOW_CHANGELOG || seenVersion !== CHANGELOG_VERSION) {
           setShowUpdateModal(true);
         }
 
@@ -174,7 +197,22 @@ export default function App() {
     }
   };
 
-  const handleUpdateSetoran = async (kodeBulan, idPeserta, tgl, nilai) => {
+  const handleUpdateSetoran = async (kodeBulan, idPeserta, tgl, nilai, metaWaktu = null) => {
+    const isNominal = typeof nilai === "number" && !Number.isNaN(nilai) && nilai > 0;
+
+    const waktuMapBulan = {
+      ...(data.waktuSetoran?.[kodeBulan] || {}),
+      [idPeserta]: {
+        ...(data.waktuSetoran?.[kodeBulan]?.[idPeserta] || {}),
+      },
+    };
+
+    if (isNominal && metaWaktu) {
+      waktuMapBulan[idPeserta][tgl] = metaWaktu;
+    } else {
+      delete waktuMapBulan[idPeserta][tgl];
+    }
+
     const next = {
       ...data,
       transaksi: {
@@ -186,12 +224,18 @@ export default function App() {
           },
         },
       },
+      waktuSetoran: {
+        ...(data.waktuSetoran || {}),
+        [kodeBulan]: waktuMapBulan,
+      },
     };
+
     if (nilai === null || nilai === "") {
       delete next.transaksi[kodeBulan][idPeserta][tgl];
     } else {
       next.transaksi[kodeBulan][idPeserta][tgl] = nilai;
     }
+
     saveLocal(next);
 
     await kirimDenganStatus({
@@ -200,6 +244,8 @@ export default function App() {
       pesertaId: idPeserta,
       tanggal: tgl,
       nilai: nilai ?? "",
+      jamInput: isNominal ? metaWaktu?.jamMenit || "" : "",
+      waktuInput: isNominal ? metaWaktu?.updatedAt || new Date().toISOString() : "",
     });
   };
 
@@ -243,12 +289,16 @@ export default function App() {
   };
 
   const handleTambahKas = async (posBaru) => {
-    const nextNum = data.kasAlokasi.length + 1;
-    const newKode = `POS-${String(nextNum).padStart(2, "0")}`;
+    const maxNum = (data.kasAlokasi || []).reduce((max, item) => {
+      const match = String(item.kode || "").match(/(\d+)$/);
+      const num = match ? Number(match[1]) : 0;
+      return num > max ? num : max;
+    }, 0);
+    const newKode = `POS-${String(maxNum + 1).padStart(2, "0")}`;
     const kasObj = { kode: newKode, ...posBaru };
     const next = {
       ...data,
-      kasAlokasi: [...data.kasAlokasi, kasObj],
+      kasAlokasi: [...(data.kasAlokasi || []), kasObj],
     };
     saveLocal(next);
     await kirimDenganStatus({ action: "TAMBAH_KAS", ...kasObj });
@@ -305,7 +355,10 @@ export default function App() {
     try {
       const buf = await file.arrayBuffer();
       const parsed = parseWorkbook(buf);
-      saveLocal(parsed);
+      saveLocal({
+        ...parsed,
+        waktuSetoran: data?.waktuSetoran || {},
+      });
 
       const logs = [];
       Object.entries(parsed.transaksi || {}).forEach(([bulanKode, pesertaMap]) => {

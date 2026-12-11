@@ -1,10 +1,23 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Grid, Maximize2, Minimize2, Search, Smartphone, TrendingUp, UserCheck, UserMinus, UserX, Wallet, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Grid, Maximize2, Minimize2, Search, Smartphone, TrendingUp, UserCheck, UserMinus, UserX, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import CalendarPicker, { getFirstWeekdayOffset } from "../components/CalendarPicker";
 import { formatRp } from "../utils/excelService";
 
 const NAMA_BULAN_INDO = ["januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"];
 const PRESET_NOMINAL = [2, 4, 5, 10];
+
+function formatJamMenit(dateObj = new Date()) {
+  const hh = String(dateObj.getHours()).padStart(2, "0");
+  const mm = String(dateObj.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatJamDetik(dateObj = new Date()) {
+  const hh = String(dateObj.getHours()).padStart(2, "0");
+  const mm = String(dateObj.getMinutes()).padStart(2, "0");
+  const ss = String(dateObj.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
 
 function detectTodayInData(daftarBulan = []) {
   const now = new Date();
@@ -46,6 +59,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
   const [filterStatus, setFilterStatus] = useState("SEMUA");
   const [viewMode, setViewMode] = useState("cepat");
   const [customVal, setCustomVal] = useState({});
+  const [localJamMap, setLocalJamMap] = useState({});
   const [showMobileCalendar, setShowMobileCalendar] = useState(false);
   const [showMonthSheet, setShowMonthSheet] = useState(false);
   const [isFullscreenMatrix, setIsFullscreenMatrix] = useState(false);
@@ -53,6 +67,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
 
   const kelompokList = ["SEMUA", ...Array.from(new Set(data.pesertaList.map((p) => p.kelompok)))];
   const transaksiBulan = data.transaksi[selectedBulan] || {};
+  const waktuBulan = data.waktuSetoran?.[selectedBulan] || {};
   const activeMonthObj = data.daftarBulan.find((b) => b.kode === selectedBulan) || data.daftarBulan[0];
   const jumlahHariBulan = activeMonthObj?.hari || 31;
   const firstDayOffset = useMemo(() => getFirstWeekdayOffset(activeMonthObj), [activeMonthObj]);
@@ -73,6 +88,32 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
       setIsFullscreenMatrix(false);
     }
   }, [viewMode, isFullscreenMatrix]);
+
+  const kirimSetoranDenganWaktu = (pesertaId, tgl, nilai) => {
+    const now = new Date();
+    const isNominal = typeof nilai === "number" && !Number.isNaN(nilai) && nilai > 0;
+    const key = `${selectedBulan}_${pesertaId}_${tgl}`;
+
+    const metaWaktu = isNominal
+      ? {
+          jamMenit: formatJamMenit(now),
+          waktuLengkap: formatJamDetik(now),
+          updatedAt: now.toISOString(),
+        }
+      : null;
+
+    setLocalJamMap((prev) => {
+      const next = { ...prev };
+      if (isNominal && metaWaktu) {
+        next[key] = metaWaktu;
+      } else {
+        delete next[key];
+      }
+      return next;
+    });
+
+    return onUpdateSetoran(selectedBulan, pesertaId, tgl, nilai, metaWaktu);
+  };
 
   const rekapPerTanggal = useMemo(() => {
     const map = {};
@@ -182,7 +223,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
     const prevNormalized = currentVal === undefined ? null : currentVal;
     if (parsed === prevNormalized) return;
 
-    await onUpdateSetoran(selectedBulan, pesertaId, tgl, parsed);
+    await kirimSetoranDenganWaktu(pesertaId, tgl, parsed);
   };
 
   const renderMatrixTable = (fullscreen = false) => (
@@ -203,6 +244,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
         <tbody className="divide-y divide-slate-200">
           {filteredPeserta.map((p) => {
             const harian = transaksiBulan[p.id] || {};
+            const harianWaktu = waktuBulan[p.id] || {};
             const tot = Object.values(harian).reduce((a, v) => (typeof v === "number" ? a + v : a), 0);
             return (
               <tr key={p.id} className="hover:bg-slate-50/80">
@@ -211,12 +253,15 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                 {Array.from({ length: jumlahHariBulan }, (_, i) => {
                   const tgl = i + 1;
                   const v = harian[tgl] ?? "";
+                  const w = harianWaktu[tgl] || localJamMap[`${selectedBulan}_${p.id}_${tgl}`];
                   const draftKey = `${selectedBulan}_${p.id}_${tgl}`;
                   const displayVal = draftKey in matrixDrafts ? matrixDrafts[draftKey] : v;
+                  const titleCell = typeof v === "number" && v > 0 ? `Tgl ${tgl}: ${v}rb${w?.waktuLengkap ? ` • Jam ${w.waktuLengkap}` : w?.jamMenit ? ` • Jam ${w.jamMenit}` : ""}` : `Tgl ${tgl}`;
 
                   return (
                     <td
                       key={tgl}
+                      title={titleCell}
                       className={`p-0.5 text-center border-l ${v === "x" || String(displayVal).toLowerCase() === "x" ? "bg-amber-100/90 text-amber-800" : typeof v === "number" ? "bg-emerald-50/90 font-bold text-emerald-800" : ""}`}
                     >
                       <input
@@ -465,16 +510,19 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                 filteredPeserta.map((p) => {
                   const harian = transaksiBulan[p.id] || {};
                   const nilaiHariIni = harian[selectedTgl] ?? "";
+                  const waktuHariIni = waktuBulan[p.id]?.[selectedTgl] || localJamMap[`${selectedBulan}_${p.id}_${selectedTgl}`];
                   const totalBulanPeserta = Object.values(harian).reduce((a, v) => (typeof v === "number" ? a + v : a), 0);
 
                   const rawCustom = customVal[p.id];
                   const effectiveNum = rawCustom !== undefined ? (rawCustom === "" ? null : Number(rawCustom)) : typeof nilaiHariIni === "number" ? nilaiHariIni : null;
                   const isCustomActive = typeof effectiveNum === "number" && !Number.isNaN(effectiveNum) && effectiveNum > 0 && !PRESET_NOMINAL.includes(effectiveNum);
+                  const isNominalHariIni = typeof nilaiHariIni === "number" && nilaiHariIni > 0;
+                  const jamLabel = isNominalHariIni ? waktuHariIni?.jamMenit || waktuHariIni?.waktuLengkap || "" : "";
 
                   return (
                     <div key={p.id} className="bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                      <div className="flex items-start sm:items-center justify-between sm:block gap-2">
-                        <div>
+                      <div className="flex items-center justify-between gap-2 flex-1 min-w-0">
+                        <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{p.id}</span>
                             <span className="font-bold text-slate-900 text-sm">{p.nama}</span>
@@ -484,6 +532,16 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                             Total {selectedBulan}: <span className="font-semibold text-emerald-700">{formatRp(totalBulanPeserta)}</span>
                           </p>
                         </div>
+
+                        {jamLabel && (
+                          <span
+                            title={waktuHariIni?.waktuLengkap ? `Dicatat jam ${waktuHariIni.waktuLengkap}` : `Dicatat jam ${jamLabel}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono text-[11px] font-bold shrink-0"
+                          >
+                            <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>{jamLabel}</span>
+                          </span>
+                        )}
                       </div>
 
                       {/* Tombol Nominal Cepat (Ramah jempol di HP) */}
@@ -493,7 +551,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                             key={nom}
                             onClick={() => {
                               clearCustomDraft(p.id);
-                              onUpdateSetoran(selectedBulan, p.id, selectedTgl, nom);
+                              kirimSetoranDenganWaktu(p.id, selectedTgl, nom);
                             }}
                             className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
                               nilaiHariIni === nom ? "bg-emerald-600 text-white border-emerald-600 shadow-xs" : "bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-200"
@@ -506,7 +564,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                         <button
                           onClick={() => {
                             clearCustomDraft(p.id);
-                            onUpdateSetoran(selectedBulan, p.id, selectedTgl, "x");
+                            kirimSetoranDenganWaktu(p.id, selectedTgl, "x");
                           }}
                           className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
                             nilaiHariIni === "x" ? "bg-amber-500 text-white border-amber-500 shadow-xs" : "bg-slate-50 hover:bg-amber-50 text-amber-700 border-slate-200"
@@ -524,7 +582,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                           onChange={(e) => {
                             const val = e.target.value;
                             setCustomVal((prev) => ({ ...prev, [p.id]: val }));
-                            onUpdateSetoran(selectedBulan, p.id, selectedTgl, val === "" ? null : Number(val));
+                            kirimSetoranDenganWaktu(p.id, selectedTgl, val === "" ? null : Number(val));
                           }}
                           onBlur={() => clearCustomDraft(p.id)}
                           className={`w-16 px-2 py-1.5 rounded-xl border text-xs text-center font-bold transition focus:outline-none ${
@@ -536,7 +594,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                           <button
                             onClick={() => {
                               clearCustomDraft(p.id);
-                              onUpdateSetoran(selectedBulan, p.id, selectedTgl, null);
+                              kirimSetoranDenganWaktu(p.id, selectedTgl, null);
                             }}
                             className="text-xs font-semibold text-rose-600 hover:underline px-1.5 py-1"
                           >
