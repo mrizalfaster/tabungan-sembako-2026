@@ -188,6 +188,27 @@ export async function postKeSheets(payload, onProgress) {
     return { status: "ok" };
   }
 
+  if (payload.action === "EDIT_KAS") {
+    const { error } = await supabase
+      .from("kas_dan_alokasi")
+      .update({
+        kategori: String(payload.kategori || ""),
+        keterangan: String(payload.keterangan || ""),
+        nominal_ribu: Number(payload.nominalRibu) || 0,
+        status: String(payload.status || "Terkonfirmasi"),
+        catatan: String(payload.catatan || ""),
+      })
+      .eq("kode", String(payload.kode));
+    if (error) throw error;
+    return { status: "ok" };
+  }
+
+  if (payload.action === "HAPUS_KAS") {
+    const { error } = await supabase.from("kas_dan_alokasi").delete().eq("kode", String(payload.kode));
+    if (error) throw error;
+    return { status: "ok" };
+  }
+
   if (payload.action === "TOGGLE_KAS") {
     const { error } = await supabase
       .from("kas_dan_alokasi")
