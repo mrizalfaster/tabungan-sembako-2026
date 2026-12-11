@@ -1,4 +1,5 @@
 import { CalendarCheck, FolderPlus } from "lucide-react";
+import MinimalDropdown from "./MinimalDropdown";
 
 const NAMA_BULAN_INDO = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
@@ -19,6 +20,11 @@ export default function CalendarPicker({ daftarBulan = [], selectedBulan, onChan
   const jumlahHari = activeMonthObj?.hari || 31;
   const firstDayOffset = getFirstWeekdayOffset(activeMonthObj);
 
+  const bulanOptions = daftarBulan.map((b) => ({
+    value: b.kode,
+    label: b.label,
+  }));
+
   const cells = [];
   for (let i = 0; i < firstDayOffset; i++) cells.push(null);
   for (let d = 1; d <= jumlahHari; d++) cells.push(d);
@@ -26,26 +32,16 @@ export default function CalendarPicker({ daftarBulan = [], selectedBulan, onChan
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 sm:mb-3">
-        <div className="flex items-center gap-1.5">
-          <select
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+          <MinimalDropdown
             value={selectedBulan}
-            onMouseDown={(e) => {
-              if (onOpenMonthPicker && window.innerWidth < 768) {
-                e.preventDefault();
-                onOpenMonthPicker();
-              }
-            }}
-            onChange={(e) => onChangeBulan(e.target.value)}
-            className="px-3 py-1.5 rounded-xl border border-emerald-500/70 bg-white text-sm font-bold text-slate-900 focus:outline-none"
-          >
-            {daftarBulan.map((b) => (
-              <option key={b.kode} value={b.kode}>
-                {b.label}
-              </option>
-            ))}
-          </select>
+            onChange={onChangeBulan}
+            options={bulanOptions}
+            className="min-w-[155px] sm:min-w-[175px]"
+            buttonClassName="px-3 py-1.5 rounded-xl border-emerald-500/70 bg-white text-xs sm:text-sm font-bold text-slate-900"
+          />
 
-          <button type="button" onClick={onTambahBulanPrompt} title="Buka sheet bulan baru" className="p-1.5 sm:p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition">
+          <button type="button" onClick={onTambahBulanPrompt} title="Buka sheet bulan baru" className="p-1.5 sm:p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition shrink-0">
             <FolderPlus className="w-4 h-4" />
           </button>
         </div>
@@ -56,7 +52,7 @@ export default function CalendarPicker({ daftarBulan = [], selectedBulan, onChan
             onChangeBulan(todayInfo.kodeBulan);
             onSelectTgl(todayInfo.tgl);
           }}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold transition"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold transition shrink-0"
         >
           <CalendarCheck className="w-3.5 h-3.5" />
           Hari Ini
