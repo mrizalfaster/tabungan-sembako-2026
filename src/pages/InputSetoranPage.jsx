@@ -1,9 +1,10 @@
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Grid, Search, Smartphone, TrendingUp, UserCheck, UserMinus, UserX, Wallet } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Grid, Maximize2, Minimize2, Search, Smartphone, TrendingUp, UserCheck, UserMinus, UserX, Wallet, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import CalendarPicker, { getFirstWeekdayOffset } from "../components/CalendarPicker";
 import { formatRp } from "../utils/excelService";
 
 const NAMA_BULAN_INDO = ["januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober", "november", "desember"];
+const PRESET_NOMINAL = [2, 4, 5, 10];
 
 function detectTodayInData(daftarBulan = []) {
   const now = new Date();
@@ -26,6 +27,15 @@ function detectTodayInData(daftarBulan = []) {
   };
 }
 
+function parseMatrixInput(raw) {
+  const clean = String(raw ?? "").trim();
+  if (clean === "") return null;
+  if (clean.toLowerCase() === "x") return "x";
+  const num = Number(clean.replace(",", "."));
+  if (!Number.isNaN(num) && num >= 0) return num;
+  return undefined;
+}
+
 export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan }) {
   const todayInfo = useMemo(() => detectTodayInData(data.daftarBulan), [data.daftarBulan]);
 
@@ -37,6 +47,9 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
   const [viewMode, setViewMode] = useState("cepat");
   const [customVal, setCustomVal] = useState({});
   const [showMobileCalendar, setShowMobileCalendar] = useState(false);
+  const [showMonthSheet, setShowMonthSheet] = useState(false);
+  const [isFullscreenMatrix, setIsFullscreenMatrix] = useState(false);
+  const [matrixDrafts, setMatrixDrafts] = useState({});
 
   const kelompokList = ["SEMUA", ...Array.from(new Set(data.pesertaList.map((p) => p.kelompok)))];
   const transaksiBulan = data.transaksi[selectedBulan] || {};
@@ -45,6 +58,21 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
   const firstDayOffset = useMemo(() => getFirstWeekdayOffset(activeMonthObj), [activeMonthObj]);
 
   const isTodaySelected = selectedBulan === todayInfo.kodeBulan && Number(selectedTgl) === Number(todayInfo.tgl);
+
+  useEffect(() => {
+    setMatrixDrafts({});
+    setCustomVal({});
+  }, [selectedBulan]);
+
+  useEffect(() => {
+    setCustomVal({});
+  }, [selectedTgl]);
+
+  useEffect(() => {
+    if (viewMode !== "matriks" && isFullscreenMatrix) {
+      setIsFullscreenMatrix(false);
+    }
+  }, [viewMode, isFullscreenMatrix]);
 
   const rekapPerTanggal = useMemo(() => {
     const map = {};
@@ -105,18 +133,30 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
     };
   }, [selectedTgl, firstDayOffset, jumlahHariBulan, rekapPerTanggal, data.pesertaList, transaksiBulan]);
 
-  const filteredPeserta = data.pesertaList.filter((p) => {
-    const matchNama = p.nama.toLowerCase().includes(search.toLowerCase()) || p.id.toLowerCase().includes(search.toLowerCase());
-    const matchKel = filterKelompok === "SEMUA" || p.kelompok === filterKelompok;
+  const filteredPeserta = useMemo(() => {
+    const q = search.toLowerCase();
+    return data.pesertaList.filter((p) => {
+      const matchNama = p.nama.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
+      const matchKel = filterKelompok === "SEMUA" || p.kelompok === filterKelompok;
 
-    const val = transaksiBulan[p.id]?.[selectedTgl];
-    let statusItem = "TIDAK_ADA";
-    if (typeof val === "number" && val > 0) statusItem = "SETOR";
-    else if (String(val || "").toLowerCase() === "x") statusItem = "ABSEN";
+      const val = transaksiBulan[p.id]?.[selectedTgl];
+      let statusItem = "TIDAK_ADA";
+      if (typeof val === "number" && val > 0) statusItem = "SETOR";
+      else if (String(val || "").toLowerCase() === "x") statusItem = "ABSEN";
 
-    const matchStatus = filterStatus === "SEMUA" || statusItem === filterStatus;
-    return matchNama && matchKel && matchStatus;
-  });
+      const matchStatus = filterStatus === "SEMUA" || statusItem === filterStatus;
+      return matchNama && matchKel && matchStatus;
+    });
+  }, [data.pesertaList, search, filterKelompok, filterStatus, transaksiBulan, selectedTgl]);
+
+  const clearCustomDraft = (pesertaId) => {
+    setCustomVal((prev) => {
+      if (!(pesertaId in prev)) return prev;
+      const next = { ...prev };
+      delete next[pesertaId];
+      return next;
+    });
+  };
 
   const handleBuatBulanBaru = () => {
     const nama = prompt("Masukkan Kode Bulan Baru (contoh: DESEMBER_2026 atau JANUARI_2027):");
@@ -126,6 +166,94 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
     setSelectedBulan(kodeBersih);
     setSelectedTgl(1);
   };
+
+  const commitMatrixCell = async (pesertaId, tgl, rawDraft, currentVal) => {
+    const key = `${selectedBulan}_${pesertaId}_${tgl}`;
+    setMatrixDrafts((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
+    const parsed = parseMatrixInput(rawDraft);
+    if (parsed === undefined) return;
+
+    const prevNormalized = currentVal === undefined ? null : currentVal;
+    if (parsed === prevNormalized) return;
+
+    await onUpdateSetoran(selectedBulan, pesertaId, tgl, parsed);
+  };
+
+  const renderMatrixTable = (fullscreen = false) => (
+    <div className={fullscreen ? "flex-1 min-h-0 overflow-auto touch-pan-x touch-pan-y bg-white" : "bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto touch-pan-x max-h-[68vh]"}>
+      <table className="text-xs border-collapse w-full">
+        <thead className="bg-slate-900 text-white sticky top-0 z-20">
+          <tr>
+            <th className="p-2 text-left sticky left-0 bg-slate-900 z-30 min-w-[62px] border-r border-slate-800">ID</th>
+            <th className="p-2 text-left sticky left-[62px] bg-slate-900 z-30 min-w-[132px] sm:min-w-[155px] border-r border-slate-800">Nama</th>
+            {Array.from({ length: jumlahHariBulan }, (_, i) => (
+              <th key={i} className="p-1.5 text-center min-w-[38px] border-l border-slate-700/80">
+                {i + 1}
+              </th>
+            ))}
+            <th className="p-2 text-right bg-emerald-900 min-w-[72px] border-l border-emerald-800">Total (rb)</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200">
+          {filteredPeserta.map((p) => {
+            const harian = transaksiBulan[p.id] || {};
+            const tot = Object.values(harian).reduce((a, v) => (typeof v === "number" ? a + v : a), 0);
+            return (
+              <tr key={p.id} className="hover:bg-slate-50/80">
+                <td className="p-2 font-mono font-bold sticky left-0 bg-white border-r z-10 text-slate-700">{p.id}</td>
+                <td className="p-2 font-semibold sticky left-[62px] bg-white border-r z-10 text-slate-900 max-w-[132px] sm:max-w-[155px] truncate">{p.nama}</td>
+                {Array.from({ length: jumlahHariBulan }, (_, i) => {
+                  const tgl = i + 1;
+                  const v = harian[tgl] ?? "";
+                  const draftKey = `${selectedBulan}_${p.id}_${tgl}`;
+                  const displayVal = draftKey in matrixDrafts ? matrixDrafts[draftKey] : v;
+
+                  return (
+                    <td
+                      key={tgl}
+                      className={`p-0.5 text-center border-l ${v === "x" || String(displayVal).toLowerCase() === "x" ? "bg-amber-100/90 text-amber-800" : typeof v === "number" ? "bg-emerald-50/90 font-bold text-emerald-800" : ""}`}
+                    >
+                      <input
+                        type="text"
+                        inputMode="text"
+                        value={displayVal}
+                        onChange={(e) => {
+                          const nextRaw = e.target.value;
+                          setMatrixDrafts((prev) => ({ ...prev, [draftKey]: nextRaw }));
+                        }}
+                        onBlur={(e) => commitMatrixCell(p.id, tgl, e.target.value, v)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          } else if (e.key === "Escape") {
+                            setMatrixDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[draftKey];
+                              return next;
+                            });
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        className="w-9 h-7 text-center text-xs bg-transparent focus:bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none rounded"
+                      />
+                    </td>
+                  );
+                })}
+                <td className="p-2 text-right font-bold text-emerald-700 bg-emerald-50/50 border-l">{tot}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -228,7 +356,7 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
         </div>
       </div>
 
-      {/* Mode Switcher + Tombol Toggle Kalender di Mobile */}
+      {/* Mode Switcher + Tombol Toggle Kalender di Mobile / Fullscreen Matriks */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
           <button onClick={() => setViewMode("cepat")} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${viewMode === "cepat" ? "bg-white text-emerald-700 shadow-sm" : "text-slate-600"}`}>
@@ -251,6 +379,13 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
             <span>{showMobileCalendar ? "Tutup Kalender" : "Pilih Tanggal"}</span>
           </button>
         )}
+
+        {viewMode === "matriks" && (
+          <button type="button" onClick={() => setIsFullscreenMatrix(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-xs active:scale-95 transition">
+            <Maximize2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Fullscreen</span>
+          </button>
+        )}
       </div>
 
       {/* MODE 1: INPUT CEPAT HARIAN + KALENDER PICKER */}
@@ -261,7 +396,11 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
             <CalendarPicker
               daftarBulan={data.daftarBulan}
               selectedBulan={selectedBulan}
-              onChangeBulan={setSelectedBulan}
+              onChangeBulan={(kode) => {
+                setSelectedBulan(kode);
+                setShowMonthSheet(false);
+              }}
+              onOpenMonthPicker={() => setShowMonthSheet(true)}
               selectedTgl={selectedTgl}
               onSelectTgl={(tgl) => {
                 setSelectedTgl(tgl);
@@ -328,6 +467,10 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                   const nilaiHariIni = harian[selectedTgl] ?? "";
                   const totalBulanPeserta = Object.values(harian).reduce((a, v) => (typeof v === "number" ? a + v : a), 0);
 
+                  const rawCustom = customVal[p.id];
+                  const effectiveNum = rawCustom !== undefined ? (rawCustom === "" ? null : Number(rawCustom)) : typeof nilaiHariIni === "number" ? nilaiHariIni : null;
+                  const isCustomActive = typeof effectiveNum === "number" && !Number.isNaN(effectiveNum) && effectiveNum > 0 && !PRESET_NOMINAL.includes(effectiveNum);
+
                   return (
                     <div key={p.id} className="bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                       <div className="flex items-start sm:items-center justify-between sm:block gap-2">
@@ -345,10 +488,13 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
 
                       {/* Tombol Nominal Cepat (Ramah jempol di HP) */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                        {[2, 4, 5, 10].map((nom) => (
+                        {PRESET_NOMINAL.map((nom) => (
                           <button
                             key={nom}
-                            onClick={() => onUpdateSetoran(selectedBulan, p.id, selectedTgl, nom)}
+                            onClick={() => {
+                              clearCustomDraft(p.id);
+                              onUpdateSetoran(selectedBulan, p.id, selectedTgl, nom);
+                            }}
                             className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
                               nilaiHariIni === nom ? "bg-emerald-600 text-white border-emerald-600 shadow-xs" : "bg-slate-50 hover:bg-emerald-50 text-slate-700 border-slate-200"
                             }`}
@@ -358,7 +504,10 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                         ))}
 
                         <button
-                          onClick={() => onUpdateSetoran(selectedBulan, p.id, selectedTgl, "x")}
+                          onClick={() => {
+                            clearCustomDraft(p.id);
+                            onUpdateSetoran(selectedBulan, p.id, selectedTgl, "x");
+                          }}
                           className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
                             nilaiHariIni === "x" ? "bg-amber-500 text-white border-amber-500 shadow-xs" : "bg-slate-50 hover:bg-amber-50 text-amber-700 border-slate-200"
                           }`}
@@ -371,19 +520,22 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
                           type="number"
                           inputMode="numeric"
                           placeholder="Lain..."
-                          value={customVal[p.id] ?? (typeof nilaiHariIni === "number" ? nilaiHariIni : "")}
+                          value={rawCustom ?? (typeof nilaiHariIni === "number" ? nilaiHariIni : "")}
                           onChange={(e) => {
                             const val = e.target.value;
                             setCustomVal((prev) => ({ ...prev, [p.id]: val }));
                             onUpdateSetoran(selectedBulan, p.id, selectedTgl, val === "" ? null : Number(val));
                           }}
-                          className="w-16 px-2 py-1.5 rounded-xl border border-slate-300 text-xs text-center font-bold focus:border-emerald-500 focus:outline-none"
+                          onBlur={() => clearCustomDraft(p.id)}
+                          className={`w-16 px-2 py-1.5 rounded-xl border text-xs text-center font-bold transition focus:outline-none ${
+                            isCustomActive ? "bg-emerald-600 text-white border-emerald-600 shadow-xs placeholder:text-emerald-100 focus:ring-2 focus:ring-emerald-300" : "bg-white text-slate-800 border-slate-300 focus:border-emerald-500"
+                          }`}
                         />
 
                         {nilaiHariIni !== "" && (
                           <button
                             onClick={() => {
-                              setCustomVal((prev) => ({ ...prev, [p.id]: "" }));
+                              clearCustomDraft(p.id);
                               onUpdateSetoran(selectedBulan, p.id, selectedTgl, null);
                             }}
                             className="text-xs font-semibold text-rose-600 hover:underline px-1.5 py-1"
@@ -402,54 +554,82 @@ export default function InputSetoranPage({ data, onUpdateSetoran, onTambahBulan 
       )}
 
       {/* MODE 2: MATRIKS 31 HARI (SEPERTI BUKU KAS EXCEL) */}
-      {viewMode === "matriks" && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
-          <table className="text-xs border-collapse w-full">
-            <thead className="bg-slate-900 text-white sticky top-0">
-              <tr>
-                <th className="p-2 text-left sticky left-0 bg-slate-900 z-10 min-w-[65px]">ID</th>
-                <th className="p-2 text-left sticky left-[65px] bg-slate-900 z-10 min-w-[150px]">Nama</th>
-                {Array.from({ length: 31 }, (_, i) => (
-                  <th key={i} className="p-1.5 text-center min-w-[36px] border-l border-slate-700">
-                    {i + 1}
-                  </th>
-                ))}
-                <th className="p-2 text-right bg-emerald-900 min-w-[75px]">Total (rb)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {filteredPeserta.map((p) => {
-                const harian = transaksiBulan[p.id] || {};
-                const tot = Object.values(harian).reduce((a, v) => (typeof v === "number" ? a + v : a), 0);
+      {viewMode === "matriks" && !isFullscreenMatrix && renderMatrixTable(false)}
+
+      {/* MODE FULLSCREEN MATRIKS 31 HARI (RINGAN & NYAMAN DI HP) */}
+      {viewMode === "matriks" && isFullscreenMatrix && (
+        <div className="fixed inset-0 z-50 bg-white flex flex-col">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-900 text-white shrink-0">
+            <div className="min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">Matriks Fullscreen • {filteredPeserta.length} Peserta</p>
+              <button type="button" onClick={() => setShowMonthSheet(true)} className="text-sm font-bold text-white inline-flex items-center gap-1 truncate">
+                <span>{activeMonthObj?.label || selectedBulan}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-300" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                type="text"
+                placeholder="Cari..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-28 sm:w-44 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-400"
+              />
+              <button type="button" onClick={() => setIsFullscreenMatrix(false)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0">
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </div>
+
+          {renderMatrixTable(true)}
+
+          <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between shrink-0">
+            <span>Isi angka (rb), `x`, atau kosongkan lalu tekan Enter / pindah sel</span>
+            <button type="button" onClick={() => setIsFullscreenMatrix(false)} className="font-semibold text-slate-700 inline-flex items-center gap-1">
+              <X className="w-3.5 h-3.5" /> Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modern Month Picker Sheet */}
+      {showMonthSheet && (
+        <div onClick={() => setShowMonthSheet(false)} className="fixed inset-0 z-[60] bg-slate-950/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div onClick={(e) => e.stopPropagation()} className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200/80 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Pilih Periode</p>
+                <h3 className="text-sm font-bold text-slate-900">Bulan Buku Setoran</h3>
+              </div>
+              <button type="button" onClick={() => setShowMonthSheet(false)} className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-100">
+                Tutup
+              </button>
+            </div>
+
+            <div className="p-2 max-h-[60vh] overflow-y-auto divide-y divide-slate-100">
+              {(data?.daftarBulan || []).map((b) => {
+                const aktif = b.kode === selectedBulan;
                 return (
-                  <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="p-2 font-mono font-bold sticky left-0 bg-white border-r">{p.id}</td>
-                    <td className="p-2 font-semibold sticky left-[65px] bg-white border-r truncate max-w-[150px]">{p.nama}</td>
-                    {Array.from({ length: 31 }, (_, i) => {
-                      const tgl = i + 1;
-                      const v = harian[tgl] ?? "";
-                      return (
-                        <td key={tgl} className={`p-0.5 text-center border-l ${v === "x" ? "bg-amber-100 text-amber-800" : typeof v === "number" ? "bg-emerald-50 font-bold text-emerald-800" : ""}`}>
-                          <input
-                            type="text"
-                            value={v}
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              if (raw === "") onUpdateSetoran(selectedBulan, p.id, tgl, null);
-                              else if (raw.toLowerCase() === "x") onUpdateSetoran(selectedBulan, p.id, tgl, "x");
-                              else if (!isNaN(Number(raw))) onUpdateSetoran(selectedBulan, p.id, tgl, Number(raw));
-                            }}
-                            className="w-8 text-center bg-transparent focus:bg-white focus:outline-emerald-500 py-1"
-                          />
-                        </td>
-                      );
-                    })}
-                    <td className="p-2 text-right font-bold text-emerald-700 bg-emerald-50/50">{tot}</td>
-                  </tr>
+                  <button
+                    key={b.kode}
+                    type="button"
+                    onClick={() => {
+                      setSelectedBulan(b.kode);
+                      setShowMonthSheet(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left rounded-xl my-0.5 transition ${aktif ? "bg-emerald-50 text-emerald-800 font-bold" : "text-slate-700 hover:bg-slate-50 font-medium"}`}
+                  >
+                    <span className="text-sm">{b.label}</span>
+                    <span className={`w-4 h-4 rounded-full border flex items-center justify-center ${aktif ? "border-emerald-600 bg-emerald-600" : "border-slate-300"}`}>
+                      {aktif && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                    </span>
+                  </button>
                 );
               })}
-            </tbody>
-          </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

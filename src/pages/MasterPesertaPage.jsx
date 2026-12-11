@@ -1,46 +1,48 @@
 import { Calendar, ChevronDown, ChevronUp, Search, UserPlus, X } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRp } from "../utils/excelService";
+
+const MODAL_HISTORY_KEY = "__tabunganSembakoModalPeserta";
 
 function evaluasiBulan(hariSetor, absenX) {
   if (hariSetor === 0 && absenX === 0) {
     return {
-      label: "Tidak Ada Setoran",
-      badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
+      label: "Kosong",
+      badgeClass: "bg-slate-100 text-slate-600 border-slate-200/80",
       ringkasan: "Belum tercatat setoran maupun absen pada bulan ini.",
     };
   }
   if (hariSetor === 0 && absenX > 0) {
     return {
-      label: "Libur / Malas",
-      badgeClass: "bg-rose-100 text-rose-700 border-rose-200",
+      label: "Libur",
+      badgeClass: "bg-rose-50 text-rose-700 border-rose-200/80",
       ringkasan: `Tidak ada setoran sama sekali (${absenX}x tercatat absen).`,
     };
   }
   if (hariSetor >= 12) {
     return {
       label: "Sangat Rajin",
-      badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
+      badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200/80",
       ringkasan: `Sangat disiplin, menyetor ${hariSetor} kali sepanjang bulan ini.`,
     };
   }
   if (hariSetor >= 6) {
     return {
-      label: "Rajin / Rutin",
-      badgeClass: "bg-teal-100 text-teal-800 border-teal-200",
+      label: "Rutin",
+      badgeClass: "bg-teal-50 text-teal-700 border-teal-200/80",
       ringkasan: `Rutin menyetor sebanyak ${hariSetor} kali pada bulan ini.`,
     };
   }
   if (hariSetor >= 3) {
     return {
       label: "Cukup Aktif",
-      badgeClass: "bg-amber-100 text-amber-800 border-amber-200",
+      badgeClass: "bg-amber-50 text-amber-700 border-amber-200/80",
       ringkasan: `Setoran tergolong sedang (${hariSetor} kali setor, ${absenX}x absen).`,
     };
   }
   return {
-    label: "Jarang / Malas",
-    badgeClass: "bg-orange-100 text-orange-800 border-orange-200",
+    label: "Jarang",
+    badgeClass: "bg-orange-50 text-orange-700 border-orange-200/80",
     ringkasan: `Perlu perhatian, baru menyetor ${hariSetor} kali (${absenX}x absen).`,
   };
 }
@@ -49,9 +51,22 @@ function normalisasiInputSetoran(raw) {
   const clean = String(raw ?? "").trim();
   if (clean === "") return null;
   if (clean.toLowerCase() === "x") return "x";
-  const angka = Number(clean);
+  const angka = Number(clean.replace(",", "."));
   if (!Number.isNaN(angka) && angka >= 0) return angka;
   return undefined;
+}
+
+function statusBadgeStyle(status = "") {
+  if (status === "Aktif Rutin") return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70";
+  if (status === "Jeda Bulan Ini") return "bg-amber-50 text-amber-700 ring-1 ring-amber-200/70";
+  return "bg-slate-100 text-slate-600 ring-1 ring-slate-200/70";
+}
+
+function statusSingkat(status = "") {
+  if (status === "Aktif Rutin") return "Aktif";
+  if (status === "Jeda Bulan Ini") return "Jeda";
+  if (status === "Berhenti / Tidak Aktif") return "Nonaktif";
+  return status || "-";
 }
 
 export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpdateSetoran }) {
@@ -63,39 +78,86 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
   const [expandedBulan, setExpandedBulan] = useState(null);
   const [editingCell, setEditingCell] = useState(null); // { bulanKode, tanggal, draft }
 
-  const selectedPeserta = selectedPesertaId ? stats.rekapPeserta.find((p) => p.id === selectedPesertaId) || null : null;
+  const pushedHistoryRef = useRef(false);
+  const closingViaBackRef = useRef(false);
 
-  const kelompokList = ["SEMUA", ...Array.from(new Set(stats.rekapPeserta.map((p) => p.kelompok)))];
+  const rekapList = stats?.rekapPeserta || [];
+  const selectedPeserta = selectedPesertaId ? rekapList.find((p) => p.id === selectedPesertaId) || null : null;
 
-  const list = stats.rekapPeserta
+  const tutupModalPeserta = useCallback(() => {
+    setSelectedPesertaId(null);
+    setExpandedBulan(null);
+    setEditingCell(null);
+  }, []);
+
+  const handleTutupDariTombol = useCallback(() => {
+    const shouldPopHistory = pushedHistoryRef.current && !closingViaBackRef.current;
+    pushedHistoryRef.current = false;
+    tutupModalPeserta();
+
+    if (shouldPopHistory && typeof window !== "undefined") {
+      window.history.back();
+    }
+  }, [tutupModalPeserta]);
+
+  useEffect(() => {
+    if (!selectedPesertaId || typeof window === "undefined") return;
+
+    if (!pushedHistoryRef.current) {
+      window.history.pushState({ ...(window.history.state || {}), [MODAL_HISTORY_KEY]: selectedPesertaId }, "", window.location.href);
+      pushedHistoryRef.current = true;
+    }
+
+    const handlePopState = () => {
+      if (!pushedHistoryRef.current) return;
+      closingViaBackRef.current = true;
+      pushedHistoryRef.current = false;
+      tutupModalPeserta();
+      setTimeout(() => {
+        closingViaBackRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [selectedPesertaId, tutupModalPeserta]);
+
+  const kelompokList = ["SEMUA", ...Array.from(new Set(rekapList.map((p) => p.kelompok).filter(Boolean)))];
+
+  const list = rekapList
     .filter((p) => {
-      const mSearch = p.nama.toLowerCase().includes(search.toLowerCase()) || p.id.toLowerCase().includes(search.toLowerCase());
+      const q = search.trim().toLowerCase();
+      const mSearch =
+        !q ||
+        String(p.nama || "")
+          .toLowerCase()
+          .includes(q) ||
+        String(p.id || "")
+          .toLowerCase()
+          .includes(q);
       const mStatus = statusFilter === "SEMUA" || p.status === statusFilter;
       const mKel = kelompokFilter === "SEMUA" || p.kelompok === kelompokFilter;
       return mSearch && mStatus && mKel;
     })
     .sort((a, b) => {
-      if (sortBy === "saldo_desc") return b.totalRibu - a.totalRibu;
-      if (sortBy === "hari_desc") return b.totalHariSetor - a.totalHariSetor;
-      return a.noLama - b.noLama;
+      if (sortBy === "saldo_desc") return (b.totalRibu || 0) - (a.totalRibu || 0);
+      if (sortBy === "hari_desc") return (b.totalHariSetor || 0) - (a.totalHariSetor || 0);
+      return (a.noLama || 0) - (b.noLama || 0);
     });
 
   const handleTambah = () => {
     const nama = prompt("Nama Peserta Baru (jika nama kembar, beri tanda [#2], dst):");
     if (!nama) return;
     const kelompok = prompt("Kelompok (contoh: UMUM, MA, BERAN, G, CP, SP):", "UMUM") || "UMUM";
-    onTambahPeserta(nama.trim().toUpperCase(), kelompok.trim().toUpperCase());
+    onTambahPeserta?.(nama.trim().toUpperCase(), kelompok.trim().toUpperCase());
   };
 
   const bukaModalPeserta = (peserta) => {
-    setSelectedPesertaId(peserta.id);
     setExpandedBulan(null);
     setEditingCell(null);
-  };
-
-  const tutupModalPeserta = () => {
-    setSelectedPesertaId(null);
-    setEditingCell(null);
+    setSelectedPesertaId(peserta.id);
   };
 
   const toggleBulan = (kodeBulan) => {
@@ -122,7 +184,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
       return;
     }
 
-    const prevVal = data.transaksi?.[bulanKode]?.[selectedPeserta.id]?.[tanggal];
+    const prevVal = data?.transaksi?.[bulanKode]?.[selectedPeserta.id]?.[tanggal];
     const normalizedPrev = prevVal === undefined ? null : prevVal;
     if (parsedVal === normalizedPrev) return;
 
@@ -130,50 +192,111 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl md:text-2xl font-bold text-slate-900">Master Data {stats.rekapPeserta.length} Peserta</h2>
-          <p className="text-xs text-slate-500">Klik nama peserta untuk melihat rincian tabungan & edit kalender setoran per bulan</p>
+    <div className="space-y-3.5 pb-20 sm:pb-6">
+      {/* Header Minimalis */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 truncate">Master Peserta ({rekapList.length})</h2>
+          <p className="text-[11px] sm:text-xs text-slate-500 truncate">Tap peserta untuk rincian bulanan & edit kalender setoran</p>
         </div>
-        <button onClick={handleTambah} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold self-start">
-          <UserPlus className="w-4 h-4" />
-          Tambah Peserta Baru
+        <button type="button" onClick={handleTambah} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-semibold shadow-xs shrink-0 transition">
+          <UserPlus className="w-3.5 h-3.5" />
+          <span>Tambah</span>
         </button>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input type="text" placeholder="Cari nama / ID..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm" />
+      {/* Filter & Sort Bar */}
+      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="relative sm:col-span-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Cari nama atau P-001..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50/80 border border-slate-200 focus:bg-white focus:border-emerald-500 focus:outline-none text-xs sm:text-sm text-slate-800"
+            />
+            {search && (
+              <button type="button" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-slate-50/80 border border-slate-200 text-xs sm:text-sm font-medium text-slate-700 focus:bg-white focus:border-emerald-500 focus:outline-none"
+          >
+            <option value="SEMUA">Semua Status</option>
+            <option value="Aktif Rutin">Aktif Rutin</option>
+            <option value="Jeda Bulan Ini">Jeda Bulan Ini</option>
+            <option value="Berhenti / Tidak Aktif">Berhenti / Tidak Aktif</option>
+            <option value="Belum Pernah Setor">Belum Pernah Setor</option>
+          </select>
+
+          {/* Segmented Sort */}
+          <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+            <button type="button" onClick={() => setSortBy("id")} className={`py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition ${sortBy === "id" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"}`}>
+              No. ID
+            </button>
+            <button type="button" onClick={() => setSortBy("saldo_desc")} className={`py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition ${sortBy === "saldo_desc" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"}`}>
+              Saldo
+            </button>
+            <button type="button" onClick={() => setSortBy("hari_desc")} className={`py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition ${sortBy === "hari_desc" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"}`}>
+              Rajin
+            </button>
+          </div>
         </div>
 
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
-          <option value="SEMUA">Semua Status Keaktifan</option>
-          <option value="Aktif Rutin">Aktif Rutin</option>
-          <option value="Jeda Bulan Ini">Jeda Bulan Ini</option>
-          <option value="Berhenti / Tidak Aktif">Berhenti / Tidak Aktif</option>
-          <option value="Belum Pernah Setor">Belum Pernah Setor</option>
-        </select>
-
-        <select value={kelompokFilter} onChange={(e) => setKelompokFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
-          {kelompokList.map((k) => (
-            <option key={k} value={k}>
-              Kelompok: {k}
-            </option>
-          ))}
-        </select>
-
-        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
-          <option value="id">Urut: Nomor ID (P-001)</option>
-          <option value="saldo_desc">Urut: Saldo Terbesar</option>
-          <option value="hari_desc">Urut: Paling Rajin Setor</option>
-        </select>
+        {/* Horizontal Kelompok Chips */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {kelompokList.map((k) => {
+            const active = kelompokFilter === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setKelompokFilter(k)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition ${active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"}`}
+              >
+                {k === "SEMUA" ? "Semua Kelompok" : k}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Tabel Master */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+      {/* Mobile Compact List (< md) */}
+      <div className="md:hidden bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden shadow-2xs">
+        {list.map((p) => (
+          <button key={p.id} type="button" onClick={() => bukaModalPeserta(p)} className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left active:bg-emerald-50/60 transition">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <span className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono text-[11px] font-bold whitespace-nowrap shrink-0">{p.id}</span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate">{p.nama}</p>
+                <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500">
+                  <span className="px-1.5 py-0.2 rounded bg-slate-100 font-semibold text-slate-600">{p.kelompok || "UMUM"}</span>
+                  <span>{p.totalHariSetor || 0}x setor</span>
+                  <span>•</span>
+                  <span>{p.totalAbsen || 0}x absen</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="text-right shrink-0">
+              <p className="text-xs font-bold text-emerald-700 whitespace-nowrap">{formatRp(p.totalRibu)}</p>
+              <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${statusBadgeStyle(p.status)}`}>{statusSingkat(p.status)}</span>
+            </div>
+          </button>
+        ))}
+
+        {list.length === 0 && <div className="py-10 text-center text-xs text-slate-400">Tidak ada data peserta yang cocok.</div>}
+      </div>
+
+      {/* Desktop Table (>= md) */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 text-slate-600 text-xs uppercase">
             <tr>
@@ -190,21 +313,15 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
           <tbody className="divide-y divide-slate-100">
             {list.map((p) => (
               <tr key={p.id} onClick={() => bukaModalPeserta(p)} className="hover:bg-emerald-50/50 cursor-pointer transition">
-                <td className="px-4 py-3 font-mono font-bold text-slate-700">{p.id}</td>
+                <td className="px-4 py-3 font-mono font-bold text-slate-700 whitespace-nowrap">{p.id}</td>
                 <td className="px-4 py-3 font-semibold text-slate-900">{p.nama}</td>
-                <td className="px-4 py-3">
+                <td className="px-4 py-3 whitespace-nowrap">
                   <span className="text-xs px-2 py-0.5 rounded bg-slate-100 font-medium">{p.kelompok}</span>
                 </td>
-                <td className="px-4 py-3">
-                  <span
-                    className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                      p.status === "Aktif Rutin" ? "bg-emerald-100 text-emerald-800" : p.status === "Jeda Bulan Ini" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {p.status}
-                  </span>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${statusBadgeStyle(p.status)}`}>{p.status}</span>
                 </td>
-                <td className="px-4 py-3 text-right font-bold text-emerald-700">{formatRp(p.totalRibu)}</td>
+                <td className="px-4 py-3 text-right font-bold text-emerald-700 whitespace-nowrap">{formatRp(p.totalRibu)}</td>
                 <td className="px-4 py-3 text-center">{p.totalHariSetor}x</td>
                 <td className="px-4 py-3 text-center text-amber-700">{p.totalAbsen}x</td>
                 <td className="px-4 py-3 text-xs text-slate-500">{p.catatanAudit}</td>
@@ -216,43 +333,43 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
 
       {/* Modal Detail Peserta & Matriks Setoran Bulanan */}
       {selectedPeserta && (
-        <div onClick={tutupModalPeserta} className="fixed inset-0 bg-black/50 flex items-center justify-center p-3 sm:p-4 z-50">
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 shadow-xl max-h-[90vh] flex flex-col">
-            <div className="flex justify-between items-start shrink-0">
-              <div>
-                <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                  {selectedPeserta.id} • Kelompok {selectedPeserta.kelompok}
+        <div onClick={handleTutupDariTombol} className="fixed inset-0 bg-black/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 z-50">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-t-3xl sm:rounded-2xl max-w-2xl w-full p-4 sm:p-6 space-y-3.5 shadow-xl max-h-[88vh] flex flex-col">
+            <div className="flex justify-between items-start gap-2 shrink-0">
+              <div className="min-w-0">
+                <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                  {selectedPeserta.id} • {selectedPeserta.kelompok}
                 </span>
-                <h3 className="text-xl font-bold text-slate-900 mt-1">{selectedPeserta.nama}</h3>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 mt-1 truncate">{selectedPeserta.nama}</h3>
               </div>
-              <button onClick={tutupModalPeserta} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+              <button type="button" onClick={handleTutupDariTombol} className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 p-3 rounded-xl shrink-0 border border-slate-100">
+            <div className="grid grid-cols-3 gap-2 text-center bg-slate-50 p-2.5 sm:p-3 rounded-xl shrink-0 border border-slate-200/70">
               <div>
-                <p className="text-[11px] text-slate-500">Total Saldo</p>
-                <p className="font-bold text-emerald-700 text-sm sm:text-base">{formatRp(selectedPeserta.totalRibu)}</p>
+                <p className="text-[10px] sm:text-[11px] text-slate-500">Total Saldo</p>
+                <p className="font-bold text-emerald-700 text-xs sm:text-base">{formatRp(selectedPeserta.totalRibu)}</p>
               </div>
               <div>
-                <p className="text-[11px] text-slate-500">Hari Setor</p>
-                <p className="font-bold text-slate-900 text-sm sm:text-base">{selectedPeserta.totalHariSetor} Hari</p>
+                <p className="text-[10px] sm:text-[11px] text-slate-500">Hari Setor</p>
+                <p className="font-bold text-slate-900 text-xs sm:text-base">{selectedPeserta.totalHariSetor} Hari</p>
               </div>
               <div>
-                <p className="text-[11px] text-slate-500">Absen (x)</p>
-                <p className="font-bold text-amber-700 text-sm sm:text-base">{selectedPeserta.totalAbsen} Kali</p>
+                <p className="text-[10px] sm:text-[11px] text-slate-500">Absen (x)</p>
+                <p className="font-bold text-amber-700 text-xs sm:text-base">{selectedPeserta.totalAbsen} Kali</p>
               </div>
             </div>
 
-            <div className="space-y-2 overflow-y-auto pr-1 flex-1">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-slate-700 uppercase">Rincian Akumulasi Per Bulan</p>
-                <span className="text-[11px] text-slate-400">Klik bulan lalu klik tanggal untuk mengedit</span>
+            <div className="space-y-2 overflow-y-auto pr-0.5 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold text-slate-700 uppercase">Rincian Per Bulan</p>
+                <span className="text-[10px] sm:text-[11px] text-slate-400">Tap bulan lalu tap tanggal untuk edit</span>
               </div>
 
-              {data.daftarBulan.map((b) => {
-                const tglMap = data.transaksi?.[b.kode]?.[selectedPeserta.id] || {};
+              {(data?.daftarBulan || []).map((b) => {
+                const tglMap = data?.transaksi?.[b.kode]?.[selectedPeserta.id] || {};
                 const jumlahHari = Number(b.hari) || 31;
 
                 let hariSetorBulan = 0;
@@ -274,27 +391,27 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                 const isExpanded = expandedBulan === b.kode;
 
                 return (
-                  <div key={b.kode} className={`rounded-xl border transition ${isExpanded ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200 bg-white"}`}>
-                    <button type="button" onClick={() => toggleBulan(b.kode)} className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50/80 rounded-xl transition">
-                      <div className="flex items-center gap-2">
+                  <div key={b.kode} className={`rounded-xl border transition ${isExpanded ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200/80 bg-white"}`}>
+                    <button type="button" onClick={() => toggleBulan(b.kode)} className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-slate-50/80 rounded-xl transition">
+                      <div className="min-w-0 flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span className="font-semibold text-slate-800 text-sm">{b.label}</span>
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${hasilEvaluasi.badgeClass}`}>{hasilEvaluasi.label}</span>
+                        <span className="font-semibold text-slate-800 text-xs sm:text-sm truncate">{b.label}</span>
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap ${hasilEvaluasi.badgeClass}`}>{hasilEvaluasi.label}</span>
                       </div>
 
-                      <div className="flex items-center gap-3 ml-auto">
-                        <span className="text-xs text-slate-500 hidden sm:inline">{hariSetorBulan}x setor</span>
-                        <span className="font-bold text-slate-900 text-sm">{formatRp(nominalTampil)}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-slate-400 hidden sm:inline">{hariSetorBulan}x setor</span>
+                        <span className="font-bold text-slate-900 text-xs sm:text-sm">{formatRp(nominalTampil)}</span>
                         {isExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
                       </div>
                     </button>
 
                     {isExpanded && (
-                      <div className="px-3.5 pb-3.5 pt-1 border-t border-slate-200/80 space-y-3">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white p-2.5 rounded-lg border border-slate-200 text-xs">
-                          <div>
-                            <span className="font-bold text-slate-700">Evaluasi Bulan {b.label}: </span>
-                            <span className="text-slate-600">{hasilEvaluasi.ringkasan}</span>
+                      <div className="px-3 pb-3 pt-1.5 border-t border-slate-200/80 space-y-2.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 bg-white p-2.5 rounded-xl border border-slate-200/80 text-[11px] sm:text-xs">
+                          <div className="text-slate-600">
+                            <span className="font-semibold text-slate-800">{b.label}: </span>
+                            {hasilEvaluasi.ringkasan}
                           </div>
                           <div className="flex items-center gap-3 shrink-0 font-semibold">
                             <span className="text-emerald-700">Setor: {hariSetorBulan}x</span>
@@ -302,8 +419,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                           </div>
                         </div>
 
-                        {/* Grid Matriks Tanggal 1 - 31 (Bisa Diedit Langsung) */}
-                        <div className="grid grid-cols-7 gap-1.5">
+                        <div className="grid grid-cols-7 gap-1">
                           {Array.from({ length: jumlahHari }, (_, idx) => idx + 1).map((tgl) => {
                             const val = tglMap[tgl];
                             const isSetor = typeof val === "number" && val > 0;
@@ -312,13 +428,13 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
 
                             if (isEditing) {
                               return (
-                                <div key={tgl} className="rounded-lg p-1 text-center border-2 border-emerald-500 bg-white flex flex-col justify-between min-h-[48px]">
-                                  <span className="text-[10px] font-semibold text-emerald-700">Tgl {tgl}</span>
+                                <div key={tgl} className="rounded-lg p-1 text-center border-2 border-emerald-500 bg-white flex flex-col justify-between min-h-[44px]">
+                                  <span className="text-[9px] font-semibold text-emerald-700">{tgl}</span>
                                   <input
                                     type="text"
                                     autoFocus
                                     value={editingCell.draft}
-                                    placeholder="rb / x"
+                                    placeholder="rb/x"
                                     onChange={(e) => setEditingCell((prev) => ({ ...prev, draft: e.target.value }))}
                                     onBlur={() => simpanEditTanggal(b.kode, tgl, editingCell.draft)}
                                     onKeyDown={(e) => {
@@ -329,7 +445,7 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                                         setEditingCell(null);
                                       }
                                     }}
-                                    className="w-full text-center text-xs font-bold text-slate-900 bg-emerald-50/70 rounded px-0.5 py-0.5 focus:outline-none"
+                                    className="w-full text-center text-[11px] font-bold text-slate-900 bg-emerald-50 rounded px-0.5 py-0.5 focus:outline-none"
                                   />
                                 </div>
                               );
@@ -340,34 +456,33 @@ export default function MasterPesertaPage({ stats, data, onTambahPeserta, onUpda
                                 key={tgl}
                                 type="button"
                                 onClick={() => mulaiEditTanggal(b.kode, tgl, val)}
-                                title={isSetor ? `Tgl ${tgl}: Setor ${val} rb (${formatRp(val)}) — Klik untuk edit` : isAbsen ? `Tgl ${tgl}: Absen / Libur (x) — Klik untuk edit` : `Tgl ${tgl}: Kosong — Klik untuk input nominal/x`}
-                                className={`rounded-lg p-1.5 text-center border flex flex-col justify-between min-h-[48px] transition hover:ring-2 hover:ring-emerald-400/70 ${
-                                  isSetor ? "bg-emerald-50 border-emerald-300 text-emerald-900" : isAbsen ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-slate-50/70 border-slate-200/70 text-slate-400"
+                                className={`rounded-lg p-1 text-center border flex flex-col justify-between min-h-[44px] transition ${
+                                  isSetor ? "bg-emerald-50 border-emerald-200 text-emerald-900" : isAbsen ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-slate-50/70 border-slate-200/70 text-slate-400"
                                 }`}
                               >
-                                <span className="text-[10px] font-semibold opacity-75">Tgl {tgl}</span>
-                                <span className="text-xs font-bold leading-tight mt-0.5">{isSetor ? `${val}rb` : isAbsen ? "x" : "-"}</span>
+                                <span className="text-[9px] font-semibold opacity-75">{tgl}</span>
+                                <span className="text-[11px] font-bold leading-tight">{isSetor ? `${val}rb` : isAbsen ? "x" : "-"}</span>
                               </button>
                             );
                           })}
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300 inline-block" />
-                              Setor (rb)
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] text-slate-500">
+                          <div className="flex items-center gap-2.5">
+                            <span className="flex items-center gap-1">
+                              <span className="w-2.5 h-2.5 rounded bg-emerald-100 border border-emerald-300 inline-block" />
+                              Setor
                             </span>
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-3 h-3 rounded bg-rose-100 border border-rose-200 inline-block" />
-                              Absen (`x`)
+                            <span className="flex items-center gap-1">
+                              <span className="w-2.5 h-2.5 rounded bg-rose-100 border border-rose-200 inline-block" />
+                              Absen
                             </span>
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-3 h-3 rounded bg-slate-100 border border-slate-200 inline-block" />
-                              Kosong (`-`)
+                            <span className="flex items-center gap-1">
+                              <span className="w-2.5 h-2.5 rounded bg-slate-100 border border-slate-200 inline-block" />
+                              Kosong
                             </span>
                           </div>
-                          <span>Isi angka (misal `5`), `x`, atau kosongkan untuk hapus</span>
+                          <span>Angka (rb), `x`, atau kosongkan</span>
                         </div>
                       </div>
                     )}

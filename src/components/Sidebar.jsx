@@ -1,4 +1,4 @@
-import { Download, FileSpreadsheet, LayoutDashboard, PenSquare, RotateCcw, SearchCheck, Upload, Users, Wallet, X } from "lucide-react";
+import { Download, FileSpreadsheet, LayoutDashboard, PenSquare, RotateCcw, SearchCheck, Sparkles, Upload, Users, Wallet, X } from "lucide-react";
 import { useState } from "react";
 
 const MENU = [
@@ -9,25 +9,39 @@ const MENU = [
   { id: "portal", label: "Portal Cek Saldo", shortLabel: "Portal", icon: SearchCheck },
 ];
 
-export default function Sidebar({ activeTab, setActiveTab, onExport, onImport, onReset }) {
+export default function Sidebar({ activeTab, setActiveTab, onExport, onImport, onReset, onOpenChangelog }) {
   const [excelMenuOpen, setExcelMenuOpen] = useState(false);
 
   return (
     <>
       {/* Top Bar Mobile (Muncul hanya di HP) */}
-      <header className="md:hidden sticky top-0 inset-x-0 bg-slate-900 text-white border-b border-slate-800 px-4 py-2.5 flex items-center justify-between z-40 shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center font-bold text-slate-950 text-sm">TS</div>
-          <div>
-            <h1 className="font-bold text-xs tracking-wide leading-tight">TABUNGAN SEMBAKO</h1>
-            <p className="text-[10px] text-slate-400">Pembukuan 2026 • 163 Peserta</p>
+      <header className="md:hidden sticky top-0 inset-x-0 bg-slate-900 text-white border-b border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-2 z-40 shadow-sm">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center font-bold text-slate-950 text-sm shrink-0">TS</div>
+          <div className="min-w-0">
+            <h1 className="font-bold text-xs tracking-wide leading-tight truncate">TABUNGAN SEMBAKO</h1>
+            <p className="text-[10px] text-slate-400 truncate">Pembukuan 2026 • 163 Peserta</p>
           </div>
         </div>
 
-        <button type="button" onClick={() => setExcelMenuOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-xs font-bold text-white transition">
-          <FileSpreadsheet className="w-3.5 h-3.5" />
-          <span>Excel</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenChangelog && (
+            <button
+              type="button"
+              onClick={onOpenChangelog}
+              title="Catatan Update"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-xs font-semibold text-emerald-300 transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Update</span>
+            </button>
+          )}
+
+          <button type="button" onClick={() => setExcelMenuOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-xs font-bold text-white transition">
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+        </div>
       </header>
 
       {/* Bottom Sheet Menu Excel untuk Mobile */}
@@ -115,6 +129,17 @@ export default function Sidebar({ activeTab, setActiveTab, onExport, onImport, o
         </nav>
 
         <div className="p-3 border-t border-slate-800 space-y-2">
+          {onOpenChangelog && (
+            <button
+              type="button"
+              onClick={onOpenChangelog}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 text-xs font-semibold text-emerald-300 transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Catatan Update
+            </button>
+          )}
+
           <button onClick={onExport} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold transition">
             <Download className="w-4 h-4" />
             Export Excel (.xlsx)

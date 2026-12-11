@@ -29,11 +29,14 @@ export default function CalendarPicker({ daftarBulan = [], selectedBulan, onChan
         <div className="flex items-center gap-1.5">
           <select
             value={selectedBulan}
-            onChange={(e) => {
-              onChangeBulan(e.target.value);
-              onSelectTgl(1);
+            onMouseDown={(e) => {
+              if (onOpenMonthPicker && window.innerWidth < 768) {
+                e.preventDefault();
+                onOpenMonthPicker();
+              }
             }}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-800 focus:border-emerald-500 focus:outline-none"
+            onChange={(e) => onChangeBulan(e.target.value)}
+            className="px-3 py-1.5 rounded-xl border border-emerald-500/70 bg-white text-sm font-bold text-slate-900 focus:outline-none"
           >
             {daftarBulan.map((b) => (
               <option key={b.kode} value={b.kode}>

@@ -1,3 +1,4 @@
+import { Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import SyncBadge from "./components/SyncBadge";
@@ -10,12 +11,35 @@ import { exportToExcel, hitungStatistik, parseWorkbook } from "./utils/excelServ
 import { fetchDataSembako, isSheetsConfigured, postKeSheets } from "./utils/sheetsService";
 
 const STORAGE_KEY = "tabungan_sembako_2026_v1";
+const CHANGELOG_VERSION = "2026-12-11-r2";
+const CHANGELOG_SEEN_KEY = "tabungan_sembako_seen_changelog_v1";
+
+const UPDATE_NOTES = {
+  versi: CHANGELOG_VERSION,
+  tanggal: "11 Desember 2026",
+  judul: "Pembaruan Input Harian, Navigasi Modal & Kas",
+  items: [
+    {
+      bagian: "Input Setoran Harian",
+      poin: "Kotak input nominal manual otomatis berwarna hijau jika diisi angka di luar tombol cepat (2, 4, 5, 10), serta membersihkan draft ketikan saat pindah tanggal/bulan atau menekan tombol cepat/hapus.",
+    },
+    {
+      bagian: "Master Peserta",
+      poin: "Menekan tombol Back di HP atau browser saat modal rincian peserta terbuka kini langsung menutup modal tanpa keluar dari halaman.",
+    },
+    {
+      bagian: "Kas, Bank & Stok",
+      poin: "Menambahkan fitur edit/perbarui dan hapus pos kas/bank/stok pada tampilan mobile maupun desktop, lengkap dengan penyimpanan lokal dan sinkronisasi ke Supabase.",
+    },
+  ],
+};
 
 export default function App() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
 
   // State indikator sinkronisasi Supabase
   const [syncStatus, setSyncStatus] = useState("syncing"); // 'syncing' | 'synced' | 'error' | 'offline'
@@ -94,6 +118,12 @@ export default function App() {
           await loadDefaultExcel();
           setLoading(false);
         }
+
+        const seenVersion = localStorage.getItem(CHANGELOG_SEEN_KEY);
+        if (seenVersion !== CHANGELOG_VERSION) {
+          setShowUpdateModal(true);
+        }
+
         await syncFromSheets();
       } catch (err) {
         setError(err.message);
@@ -116,6 +146,11 @@ export default function App() {
       window.removeEventListener("offline", onOffline);
     };
   }, []);
+
+  const tutupUpdateModal = () => {
+    localStorage.setItem(CHANGELOG_SEEN_KEY, CHANGELOG_VERSION);
+    setShowUpdateModal(false);
+  };
 
   const stats = useMemo(() => (data ? hitungStatistik(data) : null), [data]);
 
@@ -219,6 +254,32 @@ export default function App() {
     await kirimDenganStatus({ action: "TAMBAH_KAS", ...kasObj });
   };
 
+  const handleEditKas = async (kode, updatedFields) => {
+    let posTerupdate = null;
+    const next = {
+      ...data,
+      kasAlokasi: data.kasAlokasi.map((item) => {
+        if (item.kode !== kode) return item;
+        posTerupdate = { ...item, ...updatedFields };
+        return posTerupdate;
+      }),
+    };
+    saveLocal(next);
+
+    if (posTerupdate) {
+      await kirimDenganStatus({ action: "EDIT_KAS", ...posTerupdate });
+    }
+  };
+
+  const handleHapusKas = async (kode) => {
+    const next = {
+      ...data,
+      kasAlokasi: data.kasAlokasi.filter((item) => item.kode !== kode),
+    };
+    saveLocal(next);
+    await kirimDenganStatus({ action: "HAPUS_KAS", kode });
+  };
+
   const handleToggleStatusKas = async (kode) => {
     let statusBaru = "Terkonfirmasi";
     const next = {
@@ -310,7 +371,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24 md:pb-8">
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} onExport={() => exportToExcel(data, stats)} onImport={handleImport} onReset={handleReset} />
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} onExport={() => exportToExcel(data, stats)} onImport={handleImport} onReset={handleReset} onOpenChangelog={() => setShowUpdateModal(true)} />
 
       <main className="md:pl-64">
         <div className="max-w-7xl mx-auto p-4 md:p-8 space-y-4">
@@ -321,10 +382,46 @@ export default function App() {
           {activeTab === "dashboard" && <DashboardPage stats={stats} data={data} />}
           {activeTab === "input" && <InputSetoranPage data={data} onUpdateSetoran={handleUpdateSetoran} onTambahBulan={handleTambahBulan} />}
           {activeTab === "peserta" && <MasterPesertaPage stats={stats} data={data} onTambahPeserta={handleTambahPeserta} onUpdateSetoran={handleUpdateSetoran} />}
-          {activeTab === "kas" && <KasAlokasiPage data={data} stats={stats} onTambahKas={handleTambahKas} onToggleStatusKas={handleToggleStatusKas} />}
+          {activeTab === "kas" && <KasAlokasiPage data={data} stats={stats} onTambahKas={handleTambahKas} onToggleStatusKas={handleToggleStatusKas} onEditKas={handleEditKas} onHapusKas={handleHapusKas} />}
           {activeTab === "portal" && <PortalCekSaldoPage stats={stats} data={data} />}
         </div>
       </main>
+
+      {/* Pop-up Pembaruan Aplikasi */}
+      {showUpdateModal && (
+        <div onClick={tutupUpdateModal} className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div onClick={(e) => e.stopPropagation()} className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-600 text-white flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold bg-white/15 px-2.5 py-0.5 rounded-full">
+                  <Sparkles className="w-3 h-3" />
+                  <span>Update {UPDATE_NOTES.tanggal}</span>
+                </div>
+                <h3 className="text-base sm:text-lg font-bold mt-1.5">{UPDATE_NOTES.judul}</h3>
+              </div>
+              <button type="button" onClick={tutupUpdateModal} className="p-1.5 rounded-xl text-emerald-100 hover:text-white hover:bg-white/15 transition shrink-0" aria-label="Tutup pop-up pembaruan">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto">
+              {UPDATE_NOTES.items.map((item) => (
+                <div key={item.bagian} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+                  <p className="text-xs font-bold text-emerald-800">{item.bagian}</p>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{item.poin}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200/80 flex items-center justify-between gap-3">
+              <span className="text-[11px] font-mono text-slate-400">v.{UPDATE_NOTES.versi}</span>
+              <button type="button" onClick={tutupUpdateModal} className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shadow-xs transition">
+                Mengerti, Lanjutkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
